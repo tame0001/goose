@@ -1,59 +1,62 @@
-# Web
+# Goose Web (`web/`)
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.2.5.
+Angular web application for Goose, built with Standalone Components, Signals, Angular Material (Material 3), and SCSS.
 
-## Development server
+---
 
-To start a local development server, run:
+## Folder Structure
 
-```bash
-ng serve
+```text
+web/
+├── src/
+│   ├── app/
+│   │   ├── core/
+│   │   │   ├── models/       # TypeScript interfaces mirroring shared/ schemas
+│   │   │   └── services/     # HTTP services communicating with backend API
+│   │   ├── features/         # Feature pages and domain components
+│   │   ├── app.config.ts     # Application providers (Router, HttpClient, SSR hydration)
+│   │   └── app.routes.ts     # Route definitions
+│   ├── material-theme.scss   # Angular Material 3 theme configuration
+│   ├── _mixins.scss          # Responsive breakpoint mixins (mobile, tablet, desktop)
+│   └── styles.scss           # Global styles and lightweight layout utilities
+├── angular.json              # Angular CLI & SCSS schematic configuration
+├── eslint.config.js          # Angular ESLint + Prettier flat config
+├── .prettierrc               # Prettier formatting rules
+├── AGENTS.md                 # Angular coding standards
+└── package.json              # Dependencies and npm scripts
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+---
 
-## Code scaffolding
+## Development & Build
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
-```
-
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+Install dependencies:
 
 ```bash
-ng generate --help
+npm --prefix web install
 ```
 
-## Building
-
-To build the project run:
+Run dev server, production build, or unit tests (Vitest):
 
 ```bash
-ng build
+make web                      # Start dev server → http://localhost:4200
+npm --prefix web run build    # Production + SSR build
+npm --prefix web test         # Run unit tests with Vitest
 ```
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
+---
 
-## Running unit tests
+## Linting, Formatting & Typechecking
 
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
+Run from the repository root:
 
 ```bash
-ng test
+make check-web                # Runs prettier --check, ng lint, and tsc --noEmit
+make format-web               # Auto-formats src/**/*.{ts,html,scss} with Prettier
 ```
 
-## Running end-to-end tests
+---
 
-For end-to-end (e2e) testing, run:
+## Guidelines
 
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+* Angular best practices: [`AGENTS.md`](AGENTS.md)

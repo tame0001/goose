@@ -1,117 +1,65 @@
 # Goose 🪿
 
-**Goose** is a multi-client portfolio management, dividend investing, and stock analysis platform. It provides an API-first backend to track stock fundamentals, daily OHLCV prices, dividend distributions, and quantitative portfolio optimization models across US and Thai markets.
+**Goose** is a financial management, dividend investing, and stock analysis platform. It uses an API-first monorepo to track stock fundamentals, daily OHLCV prices, dividend distributions, and portfolio analysis across US and Thai markets.
 
 ---
 
 ## Architecture Overview
 
-Goose is built as an **API-first monorepo** using a unified **`uv` workspace**:
-* **FastAPI Backend (`backend/`)**: The single source of truth for database access, business logic, and third-party data integrations (e.g. Yahoo Finance). Owns the SQLite database (`backend/db.sql`).
-* **Shared Contract (`shared/`)**: Shared Pydantic schemas and enums used across backend and clients to ensure end-to-end data integrity.
-* **Web UI (`web/`, Planned)**: An Angular single-page application for production web consumption, charts, and portfolio visualization.
-
 ```mermaid
 graph TD
     Shared["shared/ (goose-shared)<br>Pydantic schemas & enums"]
-    DB[("SQLite (backend/db.sql)")] <--> Backend["FastAPI Backend Server (goose-backend)"]
+    DB[("SQLite (backend/db.sql)")] <--> Backend["FastAPI Backend (backend/)"]
     Shared --> Backend
-    Shared -.->|Mirrored as TypeScript interfaces| Angular["Angular Web Client (Planned)"]
-    Backend <-->|HTTP REST / HttpClient| Angular
+    Shared -.->|Mirrored as TS interfaces| Web["Angular Web Client (web/)"]
+    Backend <-->|HTTP REST| Web
 ```
 
 ---
 
-## Directory Structure
+## Repository Overview
 
-```
-goose/
-├── docs/                      # Architectural & design specifications
-│   ├── API_DESIGN.md          # Complete REST API specifications & synchronization pipeline
-│   ├── DATABASE_DESIGN.md     # Relational schema, ER diagram, indexing, & SQLite config
-│   ├── PROJECT_STRUCTURE.md   # System architecture and workspace layout
-│   └── TODO_EARNINGS_AND_ANALYST_RATINGS.md # Temporary feature backlog for sentiment tracking
-│
-├── backend/                   # FastAPI REST API & Database server (goose-backend)
-│   ├── app/
-│   │   ├── api/               # REST API endpoints (/api/v1/stocks)
-│   │   ├── core/              # Global config, SQLite engine, & market hours
-│   │   ├── crud/              # Database queries (crud/stock.py)
-│   │   ├── services/          # Batch sync pipeline (services/stock_sync.py)
-│   │   └── main.py            # FastAPI ASGI entry point
-│   ├── migrations/            # Alembic database migration scripts
-│   ├── models.py              # SQLModel database tables (Stock, StockPrice, StockDividend)
-│   ├── dependencies.py        # Re-export compatibility layer
-│   └── pyproject.toml         # Backend package definition
-│
-├── shared/                    # Shared Pydantic data schemas & contracts (goose-shared)
-│   ├── shared/
-│   │   ├── schemas/           # Stock, Price, Dividend, and Sync response/request models
-│   │   ├── enums.py           # Shared enumerations (Currency, Exchange)
-│   │   └── __init__.py
-│   └── pyproject.toml         # Shared package definition
-│
-├── experiment/                # Research & Algorithmic Prototyping
-│   └── portfolio_optimization_idea.md  # Dividend & upside portfolio optimization proposal
-│
-├── typings/                   # Static type stubs for untyped libraries (yfinance)
-├── .zed/settings.json         # Zed IDE workspace settings
-├── pyrightconfig.json         # Pyright language server configuration
-├── pyproject.toml             # Root uv workspace configuration
-├── Makefile                   # Convenience commands for development & backup
-└── README.md                  # Project overview (this file)
-```
+| Path | Description |
+| :--- | :--- |
+| [`backend/`](backend/README.md) | FastAPI REST API server, SQLModel ORM, Yahoo Finance sync pipeline, and SQLite database (`db.sql`). |
+| `shared/` | Shared Pydantic request/response schemas and enums (`goose-shared`). |
+| [`web/`](web/README.md) | Angular web application using Angular Material (Material 3) and SCSS. |
+| `docs/` | Architecture, REST API, and database design specifications. |
+
+For the full workspace layout and rationale, see [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md).
 
 ---
 
 ## Key Documentation
 
-* 🚀 [**REST API Design (`docs/API_DESIGN.md`)**](docs/API_DESIGN.md): Detailed specifications for all `/api/v1` endpoints, JSON request/response payloads, query filters, and the incremental batch sync pipeline.
-* 📐 [**Database Design (`docs/DATABASE_DESIGN.md`)**](docs/DATABASE_DESIGN.md): ER diagram, table schemas (`Stock`, `StockPrice`, `StockDividend`, `AnalystPriceTarget`), compound uniqueness constraints (`ticker x country`), and SQLite WAL configuration.
-* 🏗️ [**Project Architecture (`docs/PROJECT_STRUCTURE.md`)**](docs/PROJECT_STRUCTURE.md): Detailed explanation of the multi-client decoupling, workspace structure, and packaging rationale.
-* 💡 [**Portfolio Optimization Strategy (`experiment/portfolio_optimization_idea.md`)**](experiment/portfolio_optimization_idea.md): Quantitative framework for dividend yield and analyst target optimization, critical risk assessment, and phased backtesting roadmap.
+* **Project Architecture:** [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)
+* **REST API & Sync Pipeline:** [`docs/API_DESIGN.md`](docs/API_DESIGN.md)
+* **Database Schema & SQLite Setup:** [`docs/DATABASE_DESIGN.md`](docs/DATABASE_DESIGN.md)
+* **Portfolio Optimization Notes:** [`experiment/portfolio_optimization_idea.md`](experiment/portfolio_optimization_idea.md)
 
 ---
 
-## Getting Started
+## Quick Start
 
 ### Prerequisites
-* Python `>= 3.12`
-* [`uv`](https://github.com/astral-sh/uv) (fast Python package and project manager)
+* Python `>= 3.12` and [`uv`](https://github.com/astral-sh/uv)
+* Node.js and `npm` (for `web/`)
 
-### Installation & Setup
-
-1. **Clone the repository**:
-   ```bash
-   git clone git@github.com:tame0001/goose.git
-   cd goose
-   ```
-
-2. **Sync workspace dependencies**:
-   ```bash
-   make sync
-   # or: uv sync
-   ```
-
----
-
-## Running the Application
-
-### 1. Start the FastAPI Backend
+### Setup
 ```bash
-make backend
-# Server runs on http://127.0.0.1:8000
-# Interactive Swagger docs: http://127.0.0.1:8000/docs
+make sync                     # Sync Python uv workspace (backend + shared)
+npm --prefix web install      # Install Angular web dependencies
 ```
 
-### 2. Database Backup
+### Run Locally
 ```bash
-make backup
-# Creates clean snapshot in .db_backup/ (goose_backup.db and goose_backup.sql)
+make backend                  # FastAPI server → http://127.0.0.1:8000 (Swagger: /docs)
+make web                      # Angular dev server → http://localhost:4200
 ```
 
-### 3. Code Formatting & Linting
+### Quality Checks & Maintenance
 ```bash
-make lint
-# Runs ruff check across all workspace packages
+make check                    # Run all lint, format-check, and typecheck targets
+make format                   # Auto-format Python (Ruff) and Angular (Prettier)
+make backup                   # Snapshot backend/db.sql into .db_backup/
 ```
