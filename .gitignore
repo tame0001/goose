@@ -129,3 +129,6 @@ dmypy.json
 .pyre/
 
 backend/db.sql
+backend/db.sql-wal
+backend/db.sql-shm
+.db_backup

@@ -1,0 +1,19 @@
+<header class="app-header">
+  <mat-toolbar class="main-toolbar">
+    <div class="brand">
+      <span class="brand-emoji">🪿</span>
+      <span class="brand-title">Goose</span>
+    </div>
+    <span class="toolbar-spacer"></span>
+    <nav class="nav-links">
+      <a mat-button routerLink="/stock/new">
+        <mat-icon>add_chart</mat-icon>
+        <span>Add Stock</span>
+      </a>
+    </nav>
+  </mat-toolbar>
+</header>
+
+<main class="main-content">
+  <router-outlet></router-outlet>
+</main>
