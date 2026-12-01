@@ -4,6 +4,27 @@
 
 ---
 
+## Features
+
+### Current Features
+* **Multi-Market Stock Tracking (US & Thailand):** Register and manage stocks across US and Thai markets.
+* **Automated Price & Dividend Sync:** Automatically fetches historical daily prices and dividend payouts from Yahoo Finance with market-hours awareness.
+* **Web Interface (Early Stage):** Add new stocks through the Angular web app with automatic historical data backfill.
+
+### Planned Features
+* **Stock Detail Views:** Dedicated pages for each stock with price history, dividends, earnings, guidance, and analyst ratings.
+* **Personal Finance & Cash Flow Projection:** Track recurring income and expenses to project income-to-expense coverage and monthly liquidity.
+* **Personal Wealth Dashboard:** Unified overview bridging personal finance (cash & liabilities) and investments (equities & dividends).
+* **Passive Income Coverage (FI Tracker):** Measure what percentage of recurring living expenses is covered by projected dividend income.
+* **Dividend & Financial Report Calendar:** Timeline of upcoming ex-dividend dates, dividend payouts, and earnings release dates.
+* **Valuation Signals & Quantitative Optimizer:** Highlight attractive entry valuations and optimize portfolio allocation under risk constraints.
+* **Investment Decision Journal & Benchmarks:** Record buy/sell decisions with your thesis and compare performance against index benchmarks (e.g., S&P 500, SET) to separate **skill from luck**.
+* **Multi-Currency FX Tracking (USD ↔ THB):** View net worth in a unified base currency while separating investment returns from FX fluctuations.
+* **Portfolio Rebalancing Guide:** Set target allocations (market/sector weights) and see where to deploy new savings to stay balanced.
+* **Tax Calculation (US & Thailand):** Estimate and track investment tax obligations across US and Thai rules (dividend withholding, tax credits, capital gains).
+
+---
+
 ## Architecture Overview
 
 ```mermaid

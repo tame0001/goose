@@ -19,6 +19,7 @@ engine = create_engine(
 
 # Apply SQLite-specific optimizations (WAL mode and busy timeout)
 if settings.DATABASE_URL.startswith("sqlite"):
+
     @event.listens_for(engine, "connect")
     def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()

@@ -194,7 +194,7 @@ class AnalystPriceTargetBase(SQLModel):
 class AnalystPriceTarget(AnalystPriceTargetBase, table=True):
     """Analyst price targets and recommendation snapshots table."""
 
-    __tablename__ = "analyst_price_target"
+    __tablename__ = "analyst_price_target"  # type: ignore[assignment]
     __table_args__ = (
         UniqueConstraint("stock_id", "date", name="uq_analyst_target_stock_date"),
         Index("ix_analyst_target_stock_date", "stock_id", "date"),
@@ -272,7 +272,7 @@ class StockEarningBase(SQLModel):
 class StockEarning(StockEarningBase, table=True):
     """Corporate earnings history and upcoming announcements table."""
 
-    __tablename__ = "stock_earning"
+    __tablename__ = "stock_earning"  # type: ignore[assignment]
     __table_args__ = (
         UniqueConstraint("stock_id", "report_date", name="uq_stock_earning_stock_date"),
         Index("ix_stock_earning_stock_date", "stock_id", "report_date"),
@@ -361,7 +361,7 @@ class StockGuidanceBase(SQLModel):
 class StockGuidance(StockGuidanceBase, table=True):
     """Forward management guidance table."""
 
-    __tablename__ = "stock_guidance"
+    __tablename__ = "stock_guidance"  # type: ignore[assignment]
     __table_args__ = (
         UniqueConstraint(
             "stock_id",
@@ -374,5 +374,3 @@ class StockGuidance(StockGuidanceBase, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     stock: Stock | None = Relationship(back_populates="guidances")
-
-

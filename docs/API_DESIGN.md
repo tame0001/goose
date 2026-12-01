@@ -1,13 +1,13 @@
 # REST API Specification: Goose
 
-This document defines the REST API contract for the **Goose** platform. The API serves as the single source of truth for client applications, including the upcoming Angular Web App (`web/`).
+This document defines the REST API contract for the **Goose** platform. The API serves as the single source of truth for client applications, including the Angular Web App (`web/`).
 
 ---
 
 ## 1. Architectural Principles
 
 1. **API-First Decoupling**: Clients never access the database directly. All read and write operations flow through FastAPI endpoints under `/api/v1`.
-2. **Shared Contract (`goose-shared`)**: All request and response structures are defined via Pydantic models in [`shared/shared/schemas/`](file:///home/tam/github/goose/shared/shared/schemas). Python services import these models directly; web clients mirror them as TypeScript interfaces.
+2. **Shared Contract (`goose-shared`)**: All request and response structures are defined via Pydantic models in [`shared/shared/schemas/`](../shared/shared/schemas). Python services import these models directly; web clients mirror them as TypeScript interfaces.
 3. **Identifier Flexibility**: Stock lookup endpoints accept either the Yahoo Finance ticker (`yf_ticker`, e.g., `PTT.BK`, `AAPL`) or the local market ticker (`ticker`, e.g., `PTT`, `AAPL`) with automatic uppercase normalization.
 4. **Automated Onboarding**: Adding a stock immediately triggers a 1-year historical backfill of daily OHLCV prices and cash dividend events before returning.
 5. **Settled History vs. Intraday Quotes**: The `stock_price` table strictly stores finalized, settled OHLCV daily bars after the market close. If a sync is executed while a market is actively trading, the partial intraday candle is excluded from `stock_price`; only `Stock.latest_price` and `Stock.latest_price_update_at` are refreshed.
@@ -170,23 +170,26 @@ This document defines the REST API contract for the **Goose** platform. The API 
     {
       "yf_ticker": "AAPL",
       "status": "updated",
-      "records_added": 1,
-      "dividends_added": 0,
-      "message": "Fetched 1 day(s) from 2026-10-21"
+      "new_price_records": 1,
+      "new_dividend_records": 0,
+      "latest_date": "2026-10-22",
+      "reason": "Added 1 prices, 0 dividends, quote 235.50"
     },
     {
       "yf_ticker": "MSFT",
       "status": "skipped",
-      "records_added": 0,
-      "dividends_added": 0,
-      "message": "Already up to date (latest: 2026-10-22)"
+      "new_price_records": 0,
+      "new_dividend_records": 0,
+      "latest_date": "2026-10-22",
+      "reason": "Market closed and latest settled closing price already recorded"
     },
     {
       "yf_ticker": "PTT.BK",
       "status": "updated",
-      "records_added": 1,
-      "dividends_added": 0,
-      "message": "Fetched 1 day(s) from 2026-10-21"
+      "new_price_records": 1,
+      "new_dividend_records": 0,
+      "latest_date": "2026-10-22",
+      "reason": "Added 1 prices, 0 dividends, quote 32.50"
     }
   ]
 }
@@ -260,7 +263,7 @@ This document defines the REST API contract for the **Goose** platform. The API 
 
 ## 5. Schema Reference
 
-All request and response models are maintained in the [`shared/shared/schemas/`](file:///home/tam/github/goose/shared/shared/schemas) package:
+All request and response models are maintained in the [`shared/shared/schemas/`](../shared/shared/schemas) package:
 
 ```
 shared/shared/schemas/

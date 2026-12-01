@@ -28,7 +28,7 @@ Returns consensus target prices:
     'median': 248.00
 }
 ```
-* **Database mapping**: Matches the existing [`AnalystPriceTarget`](file:///home/tam/github/goose/backend/models.py#L168-L183) table in `backend/models.py` (`high`, `low`, `mean`, `median`, `date`).
+* **Database mapping**: Matches the existing [`AnalystPriceTarget`](../backend/models.py) table in `backend/models.py` (`target_high`, `target_low`, `target_mean`, `target_median`, `date`).
 
 ---
 
@@ -142,6 +142,4 @@ Before deleting this file, ensure:
 - [ ] Weekly synchronization worker implemented in `backend/app/services/`.
 - [ ] API routes implemented under `/api/v1/stocks/...`.
 - [ ] Web client displays target momentum, upcoming earnings dates, and guidance tracker.
-- [ ] Permanent architecture notes migrated into `DATABASE_DESIGN.md` and `API_DESIGN.md`.
-- [ ] Web client displays target momentum and upcoming earnings dates.
 - [ ] Permanent architecture notes migrated into `DATABASE_DESIGN.md` and `API_DESIGN.md`.

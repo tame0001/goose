@@ -1,0 +1,40 @@
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  border-bottom: 1px solid var(--mat-sys-outline-variant, #e2e8f0);
+}
+
+.main-toolbar {
+  display: flex;
+  align-items: center;
+  padding: 0 1.5rem;
+  background-color: var(--mat-sys-surface, #ffffff);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  font-size: 1.25rem;
+  color: var(--mat-sys-primary, #0284c7);
+
+  .brand-emoji {
+    font-size: 1.5rem;
+  }
+}
+
+.toolbar-spacer {
+  flex: 1 1 auto;
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.main-content {
+  min-height: calc(100vh - 64px);
+}

@@ -5,7 +5,12 @@ import pandas as pd
 from sqlmodel import Session, select
 import yfinance as yf
 
-from app.core.market import get_market_local_now, get_schedule, is_market_open, is_session_settled
+from app.core.market import (
+    get_market_local_now,
+    get_schedule,
+    is_market_open,
+    is_session_settled,
+)
 from app.crud.stock import get_latest_price_date
 from models import Stock, StockDividend, StockPrice
 from shared.schemas.sync import StockSyncResult, StockSyncSummary
@@ -50,15 +55,27 @@ def _evaluate_sync_need(
     if latest_date < last_settled:
         start_date = latest_date + datetime.timedelta(days=1)
         missing_days = (last_settled - latest_date).days
-        return True, start_date, f"Missing historical data ({missing_days} day(s) behind settled close)"
+        return (
+            True,
+            start_date,
+            f"Missing historical data ({missing_days} day(s) behind settled close)",
+        )
 
     # 4. Historical settled data is up to date:
     #    If market is actively trading, refresh today's live quote
     if market_open:
-        return True, local_today, "Market is actively trading; refreshing live price quote"
+        return (
+            True,
+            local_today,
+            "Market is actively trading; refreshing live price quote",
+        )
 
     # 5. Market is closed and all settled history is recorded: skip!
-    return False, None, "Market closed and latest settled closing price already recorded"
+    return (
+        False,
+        None,
+        "Market closed and latest settled closing price already recorded",
+    )
 
 
 def _extract_ticker_df(df: pd.DataFrame, ticker: str) -> pd.DataFrame:
@@ -106,7 +123,11 @@ def _save_ticker_history(
 
     # 2. Extract strongly-typed column vectors
     adj_series = valid_df["Adj Close"] if "Adj Close" in valid_df else valid_df["Close"]
-    div_series = valid_df["Dividends"] if "Dividends" in valid_df else pd.Series(0.0, index=valid_df.index)
+    div_series = (
+        valid_df["Dividends"]
+        if "Dividends" in valid_df
+        else pd.Series(0.0, index=valid_df.index)
+    )
 
     dates = [ts.date() for ts in valid_df.index]
     opens = [Decimal(f"{v:.2f}") for v in valid_df["Open"]]
@@ -127,7 +148,9 @@ def _save_ticker_history(
     ):
         # Do not record OHLCV if the trading session is still open / unsettled
         if not is_session_settled(stock.country, stock.exchange, p_date):
-            logger.debug(f"Skipping unsettled intraday bar {p_date} for {stock.yf_ticker}")
+            logger.debug(
+                f"Skipping unsettled intraday bar {p_date} for {stock.yf_ticker}"
+            )
             continue
 
         if p_date in seen_dates:
@@ -212,7 +235,9 @@ def sync_stock_data(
         new_price_records=new_prices,
         new_dividend_records=new_divs,
         latest_date=updated_date,
-        reason=f"Added {new_prices} prices, {new_divs} dividends, quote {stock.latest_price}" if has_updates else reason,
+        reason=f"Added {new_prices} prices, {new_divs} dividends, quote {stock.latest_price}"
+        if has_updates
+        else reason,
     )
 
 
@@ -275,13 +300,15 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
 
         # Multi-ticker batch download
         try:
-            logger.info(f"Batch downloading {len(tickers)} tickers from {start_date} to {end_date}...")
+            logger.info(
+                f"Batch downloading {len(tickers)} tickers from {start_date} to {end_date}..."
+            )
             batch_df = yf.download(
                 tickers=tickers,
                 start=start_date,
                 end=end_date,
-                actions=True,        # Includes Dividends
-                auto_adjust=False,   # Includes raw Close + Adj Close
+                actions=True,  # Includes Dividends
+                auto_adjust=False,  # Includes raw Close + Adj Close
                 group_by="ticker",
                 progress=False,
                 threads=True,
@@ -304,7 +331,9 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
             assert stock.id is not None
             ticker_df = _extract_ticker_df(batch_df, stock.yf_ticker)
             new_prices, new_divs = _save_ticker_history(session, stock, ticker_df)
-            has_updates = new_prices > 0 or new_divs > 0 or (stock.latest_price is not None)
+            has_updates = (
+                new_prices > 0 or new_divs > 0 or (stock.latest_price is not None)
+            )
 
             if has_updates:
                 updated_count += 1

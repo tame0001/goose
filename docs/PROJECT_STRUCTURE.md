@@ -1,6 +1,6 @@
 # Project Structure Specification: Goose
 
-This document details the architecture and repository layout for the Goose application. **FastAPI** serves as the single source of truth for database access and business logic, with the upcoming **Angular Web App** (`web/`) acting as the client application consuming backend REST API endpoints.
+This document details the architecture and repository layout for the Goose application. **FastAPI** serves as the single source of truth for database access and business logic, with the **Angular Web App** (`web/`) acting as the client application consuming backend REST API endpoints.
 
 ---
 
@@ -18,10 +18,10 @@ goose/
 │   ├── shared/
 │   │   ├── schemas/           # Pydantic response/request models
 │   │   │   ├── stock.py       # StockBaseSchema, StockCreateRequest, StockResponse
-│   │   │   ├── price.py       # StockPriceResponse, StockChangeResponse
+│   │   │   ├── price.py       # StockPriceResponse, StockChangeResponse, StockEarningResponse
 │   │   │   ├── dividend.py    # StockDividendResponse, StockDividendCreate
 │   │   │   └── sync.py        # StockSyncResult, StockSyncSummary
-│   │   ├── enums.py           # Shared enumerations (Exchange, Currency, etc.)
+│   │   ├── enums.py           # Shared enumerations (Currency)
 │   │   └── __init__.py
 │   └── pyproject.toml         # Package definition (name: goose-shared)
 │
@@ -38,29 +38,43 @@ goose/
 │   │   └── main.py            # FastAPI entry point & ASGI config
 │   ├── migrations/            # Alembic migration scripts
 │   ├── alembic.ini            # Alembic configuration
-│   ├── models.py              # SQLModel table definitions (Stock, StockPrice, StockDividend)
+│   ├── models.py              # SQLModel tables (Stock, StockPrice, StockDividend, AnalystPriceTarget, StockEarning, StockGuidance)
 │   ├── dependencies.py        # Re-export compatibility layer
 │   ├── db.sql                 # SQLite database file (server-only, not shared at root)
-│   ├── pyrightconfig.json     # Subproject Pyright configuration
-│   └── pyproject.toml         # Backend deps (fastapi, sqlmodel, yfinance, alembic, goose-shared)
-│
-├── web/                       # Angular Web Application (Planned Client)
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── components/    # Reusable Angular components (charts, tables)
-│   │   │   ├── services/      # Angular services (API calls via HttpClient)
-│   │   │   └── models/        # TypeScript interfaces mirroring shared schemas
-│   │   └── assets/
-│   ├── angular.json           # Angular build configuration
-│   ├── package.json           # Node dependencies
+│   ├── pyproject.toml         # Backend deps (fastapi, sqlmodel, yfinance, alembic, goose-shared)
 │   └── README.md
 │
+├── web/                       # Angular Web Application (Material 3 + SCSS)
+│   ├── src/
+│   │   ├── app/
+│   │   │   ├── core/
+│   │   │   │   ├── models/    # TypeScript interfaces mirroring shared/ schemas
+│   │   │   │   └── services/  # Angular services (API calls via HttpClient)
+│   │   │   ├── features/      # Feature pages and domain components
+│   │   │   ├── app.config.ts  # App providers (Router, HttpClient, SSR hydration)
+│   │   │   └── app.routes.ts  # Route definitions
+│   │   ├── material-theme.scss # Angular Material 3 theme configuration
+│   │   ├── _mixins.scss       # Responsive breakpoint mixins
+│   │   └── styles.scss        # Global styles & lightweight layout helpers
+│   ├── public/                # Static public assets
+│   ├── angular.json           # Angular build & SCSS schematic configuration
+│   ├── eslint.config.js       # Angular ESLint + Prettier flat config
+│   ├── .prettierrc            # Prettier formatting rules
+│   ├── AGENTS.md              # Angular framework coding guidelines
+│   ├── package.json           # Node dependencies & scripts
+│   └── README.md
+│
+├── scripts/
+│   └── set_version.py         # Sync single SemVer version across all components
+├── experiment/                # Research & algorithmic prototyping
 ├── typings/                   # Local typing stubs for untyped libraries (yfinance)
-├── .zed/settings.json         # Zed IDE workspace settings (Pyright extraPaths)
-├── pyrightconfig.json         # Root Pyright static analysis configuration
-├── pyproject.toml             # uv workspace root — declares all workspace members
+├── .zed/settings.json         # Zed IDE workspace settings
+├── AGENTS.md                  # Project-wide agentic coding guidelines
+├── VERSION                    # Single source of truth for application version
+├── CHANGELOG.md               # Release history (Keep a Changelog)
+├── pyproject.toml             # uv workspace root + unified Ruff & Pyright config
 ├── uv.lock                    # Single shared lock file for all Python packages
-├── Makefile                   # Convenience commands to run backend and backup
+├── Makefile                   # Convenience commands (run, check, format, backup, version)
 └── README.md                  # Project overview
 ```
 
@@ -73,7 +87,7 @@ graph TD
     Shared["shared/ (goose-shared)<br>Pydantic schemas & enums"]
     DB[("SQLite (backend/db.sql)")] <--> Backend["FastAPI Backend Server (goose-backend)"]
     Shared --> Backend
-    Shared -.->|Mirrored as TypeScript interfaces| Angular["Angular Web Client (Planned)"]
+    Shared -.->|Mirrored as TypeScript interfaces| Angular["Angular Web Client (web/)"]
     Backend <-->|HTTP REST / HttpClient| Angular
 ```
 
@@ -81,7 +95,7 @@ graph TD
 - Contains **Pydantic schemas** (API request/response models) and **enums**.
 - Managed as a **uv workspace member** (`goose-shared`).
 - The backend uses these schemas as FastAPI response models.
-- When building the Angular frontend, `shared/shared/schemas/` serves as the **source of truth** for writing matching TypeScript interfaces.
+- `shared/shared/schemas/` serves as the **source of truth** for matching TypeScript interfaces in `web/src/app/core/models/`.
 
 ### 2. Database & Server (`backend/`)
 - **FastAPI** is the **exclusive** manager of `db.sql`.
@@ -92,22 +106,30 @@ graph TD
 - `services/stock_sync.py` executes batched, vectorized yfinance downloads to minimize network requests.
 - The server runs as an independent process: `uvicorn app.main:app --reload`.
 
-### 3. Angular Web Client (`web/`, Planned)
-- Built with **Angular**, communicates with the backend using `HttpClient`.
-- TypeScript `models/` mirror the `shared/shared/schemas/` Pydantic models for end-to-end type safety.
-- Utilizes modern browser charting (e.g. TradingView Lightweight Charts) for interactive financial time-series visualization.
+### 3. Angular Web Client (`web/`)
+- Built with **Angular** (Standalone Components, Signals), **Angular Material (Material 3)**, and **SCSS** (no Tailwind CSS).
+- Communicates with the backend via `HttpClient` services in `src/app/core/services/`.
+- TypeScript interfaces in `src/app/core/models/` mirror `shared/shared/schemas/` for end-to-end type safety.
 - CORS is configured on the FastAPI server to allow requests from the Angular development server.
 
 ---
 
 ## uv Workspace Setup
 
-A single `pyproject.toml` at the root declares all Python packages as workspace members. uv handles dependency resolution across all of them with one shared `uv.lock` file.
+A single `pyproject.toml` at the root declares all Python packages as workspace members and holds the unified `[tool.pyright]` and `[tool.ruff]` configurations. `uv` handles dependency resolution across all members with one shared `uv.lock` file.
 
 ```toml
 # goose/pyproject.toml  (root)
 [tool.uv.workspace]
 members = ["shared", "backend"]
+
+[tool.pyright]
+include = ["backend", "shared"]
+extraPaths = ["shared", "backend"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
 ```
 
 ```toml
@@ -135,18 +157,12 @@ dependencies = [
 
 ## Root `Makefile`
 
-```makefile
-.PHONY: backend web sync lint backup
+The root [`Makefile`](../Makefile) provides unified commands across all modules:
 
-sync:
-	uv sync
-
-backend:
-	cd backend && uv run uvicorn app.main:app --reload
-
-web:
-	cd web && ng serve
-```
+* **Run:** `make sync`, `make backend`, `make web`
+* **Check:** `make check` (`make check-backend` for Ruff + Pyright; `make check-web` for Prettier + ESLint + TypeScript)
+* **Format:** `make format` (`make format-backend`, `make format-web`)
+* **Maintenance:** `make backup`, `make version V=x.y.z`
 
 ---
 
@@ -156,8 +172,9 @@ web:
 |:---|:---|
 | **Single source of truth for DB** | Only `backend/` touches `db.sql`. |
 | **Single source of truth for API contract** | Pydantic schemas live in `shared/`, mirrored to TypeScript interfaces in `web/`. |
-| **Lean dependencies** | Each package has its own `pyproject.toml`. |
-| **One lock file** | uv workspace manages a single `uv.lock` at the root. |
-| **API-first development** | Backend endpoints are fully defined and tested via OpenAPI/Swagger before frontend integration. |
+| **Single version number** | Root `VERSION` synced across `shared/`, `backend/`, and `web/` via `make version V=x.y.z`. |
+| **Lean dependencies** | Each package has its own `pyproject.toml` / `package.json`. |
+| **One Python lock file** | `uv` workspace manages a single `uv.lock` at the root. |
+| **API-first development** | Backend endpoints are defined and tested via OpenAPI/Swagger before frontend integration. |
 | **Portability** | `DATABASE_URL` in `core/config.py` makes DB backend swappable (SQLite $\rightarrow$ PostgreSQL). |
-| **Developer experience** | `Makefile` provides simple `make backend` and `make backup` commands. |
+| **Developer experience** | `Makefile` provides unified `run`, `check`, `format`, `backup`, and `version` commands. |

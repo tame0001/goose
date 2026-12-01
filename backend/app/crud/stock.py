@@ -10,9 +10,7 @@ def get_stock_by_symbol(session: Session, symbol: str) -> Stock | None:
     """Look up a stock by either yf_ticker or local ticker in a single normalized query."""
     target = symbol.strip().upper()
     return session.exec(
-        select(Stock).where(
-            or_(Stock.yf_ticker == target, Stock.ticker == target)
-        )
+        select(Stock).where(or_(Stock.yf_ticker == target, Stock.ticker == target))
     ).first()
 
 
@@ -26,7 +24,9 @@ def get_latest_price_date(session: Session, stock_id: int) -> datetime.date | No
     return latest.date if latest else None
 
 
-def get_close_price_on_date(session: Session, stock_id: int, date: datetime.date) -> float | None:
+def get_close_price_on_date(
+    session: Session, stock_id: int, date: datetime.date
+) -> float | None:
     """Get the stock's closing price on or before a specific date."""
     record = session.exec(
         select(StockPrice)
@@ -44,7 +44,9 @@ def _pct_change(current: float | None, previous: float | None) -> float | None:
     return (current - previous) / previous * 100
 
 
-def calculate_stock_changes(session: Session, stock: Stock) -> tuple[float | None, StockChangeResponse]:
+def calculate_stock_changes(
+    session: Session, stock: Stock
+) -> tuple[float | None, StockChangeResponse]:
     """Calculate the stock price changes over different time periods using local database records."""
     assert stock.id is not None
 

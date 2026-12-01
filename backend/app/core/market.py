@@ -19,14 +19,24 @@ class MarketSchedule:
 # US:  09:30 - 16:00 EDT/EST
 MARKET_SCHEDULES: dict[str, MarketSchedule] = {
     # Thailand (SET)
-    "THAILAND": MarketSchedule("Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30)),
+    "THAILAND": MarketSchedule(
+        "Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30)
+    ),
+    "THA": MarketSchedule("Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30)),
     "SET": MarketSchedule("Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30)),
-
     # United States (NYSE, NASDAQ)
-    "USA": MarketSchedule("America/New_York", datetime.time(9, 30), datetime.time(16, 0)),
-    "US": MarketSchedule("America/New_York", datetime.time(9, 30), datetime.time(16, 0)),
-    "NYSE": MarketSchedule("America/New_York", datetime.time(9, 30), datetime.time(16, 0)),
-    "NASDAQ": MarketSchedule("America/New_York", datetime.time(9, 30), datetime.time(16, 0)),
+    "USA": MarketSchedule(
+        "America/New_York", datetime.time(9, 30), datetime.time(16, 0)
+    ),
+    "US": MarketSchedule(
+        "America/New_York", datetime.time(9, 30), datetime.time(16, 0)
+    ),
+    "NYSE": MarketSchedule(
+        "America/New_York", datetime.time(9, 30), datetime.time(16, 0)
+    ),
+    "NASDAQ": MarketSchedule(
+        "America/New_York", datetime.time(9, 30), datetime.time(16, 0)
+    ),
 }
 
 DEFAULT_SCHEDULE = MARKET_SCHEDULES["USA"]
@@ -39,7 +49,9 @@ def get_schedule(country: str, exchange: str | None = None) -> MarketSchedule:
     return MARKET_SCHEDULES.get(country.strip().upper(), DEFAULT_SCHEDULE)
 
 
-def get_market_local_now(country: str, exchange: str | None = None) -> datetime.datetime:
+def get_market_local_now(
+    country: str, exchange: str | None = None
+) -> datetime.datetime:
     """Return the current local datetime in the market's timezone."""
     schedule = get_schedule(country, exchange)
     return datetime.datetime.now(datetime.timezone.utc).astimezone(schedule.timezone)
@@ -59,7 +71,11 @@ def is_market_open(country: str, exchange: str | None = None) -> bool:
     return schedule.open_time <= local_now.time() <= schedule.close_time
 
 
-def is_session_settled(country: str, exchange: str | None = None, date_to_check: datetime.date | None = None) -> bool:
+def is_session_settled(
+    country: str,
+    exchange: str | None = None,
+    date_to_check: datetime.date | None = None,
+) -> bool:
     """Check if the trading session for a given date is fully closed and settled.
 
     If date_to_check is before today's market date, it is already settled.

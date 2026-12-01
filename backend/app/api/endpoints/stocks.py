@@ -25,7 +25,9 @@ def read_stocks(db: Session = Depends(get_db)):
 
 @router.post("/sync", response_model=StockSyncSummary)
 def sync_stocks(
-    yf_ticker: str | None = Query(default=None, description="Optional yf_ticker to sync a single stock"),
+    yf_ticker: str | None = Query(
+        default=None, description="Optional yf_ticker to sync a single stock"
+    ),
     db: Session = Depends(get_db),
 ):
     """Sync daily stock OHLCV prices and dividends incrementally.
@@ -81,8 +83,12 @@ def read_stock(yf_ticker: str, db: Session = Depends(get_db)):
 @router.get("/{yf_ticker}/prices", response_model=list[StockPriceResponse])
 def read_stock_prices(
     yf_ticker: str,
-    start_date: datetime.date | None = Query(default=None, description="Start date (inclusive)"),
-    end_date: datetime.date | None = Query(default=None, description="End date (inclusive)"),
+    start_date: datetime.date | None = Query(
+        default=None, description="Start date (inclusive)"
+    ),
+    end_date: datetime.date | None = Query(
+        default=None, description="End date (inclusive)"
+    ),
     db: Session = Depends(get_db),
 ):
     """Retrieve daily historical prices for a stock."""
@@ -125,13 +131,20 @@ def add_stock(stock_in: StockCreateRequest, db: Session = Depends(get_db)):
     clean_country = stock_in.country.strip().upper()
 
     # Prevent duplicate yf_ticker
-    existing_yf = db.exec(select(Stock).where(Stock.yf_ticker == clean_yf_ticker)).first()
+    existing_yf = db.exec(
+        select(Stock).where(Stock.yf_ticker == clean_yf_ticker)
+    ).first()
     if existing_yf:
-        raise HTTPException(status_code=400, detail=f"Stock with Yahoo Finance ticker '{clean_yf_ticker}' already exists")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Stock with Yahoo Finance ticker '{clean_yf_ticker}' already exists",
+        )
 
     # Prevent duplicate (ticker, country)
     existing_ticker = db.exec(
-        select(Stock).where(Stock.ticker == clean_ticker, Stock.country == clean_country)
+        select(Stock).where(
+            Stock.ticker == clean_ticker, Stock.country == clean_country
+        )
     ).first()
     if existing_ticker:
         raise HTTPException(

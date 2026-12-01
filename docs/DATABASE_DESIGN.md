@@ -213,7 +213,7 @@ Forward management guidance ranges and outlook commentary announced during corpo
    * Currently, Goose focuses exclusively on two markets:
      * **Thailand (SET)**: `Asia/Bangkok` (UTC+7), `10:00 - 16:30` ICT (lunch break ignored).
      * **United States (NYSE / NASDAQ)**: `America/New_York` (UTC-5 / UTC-4), `09:30 - 16:00` EDT/EST.
-   * Market schedules and timezone logic are maintained cleanly in code ([`backend/app/core/market.py`](file:///home/tam/github/goose/backend/app/core/market.py)) rather than an `Exchange` database table to keep the schema lightweight and avoid manual holiday maintenance.
+   * Market schedules and timezone logic are maintained cleanly in code ([`backend/app/core/market.py`](../backend/app/core/market.py)) rather than an `Exchange` database table to keep the schema lightweight and avoid manual holiday maintenance.
    * > [!IMPORTANT]
    * > **Future Expansion Reconsideration**: If Goose expands to support additional countries or stock exchanges in the future, this architectural decision must be reconsidered to introduce dedicated `exchange` and `exchange_holiday` database tables with dynamic scheduling.
 

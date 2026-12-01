@@ -1,0 +1,139 @@
+<div class="page-container">
+  <mat-card class="stock-card" appearance="outlined">
+    <mat-card-header>
+      <div mat-card-avatar class="card-avatar">
+        <mat-icon>add_chart</mat-icon>
+      </div>
+      <mat-card-title>Add New Stock</mat-card-title>
+      <mat-card-subtitle>
+        Register a ticker to track fundamentals and automatically backfill 1 year of daily prices
+        and dividends.
+      </mat-card-subtitle>
+    </mat-card-header>
+
+    <mat-card-content>
+      <form [formGroup]="form" (ngSubmit)="onSubmit()" class="form-content">
+        <!-- Section 1: Identification -->
+        <div class="section-title">
+          <span>Identification</span>
+        </div>
+
+        <div class="form-row">
+          <!-- Ticker -->
+          <mat-form-field appearance="outline" class="flex-1">
+            <mat-label>Ticker Symbol</mat-label>
+            <input
+              matInput
+              formControlName="ticker"
+              placeholder="e.g. AAPL or PTT"
+              (input)="onTickerInput()"
+            />
+            <mat-icon matPrefix class="field-icon">label</mat-icon>
+            @if (form.controls.ticker.hasError('required')) {
+              <mat-error>Ticker is required</mat-error>
+            }
+          </mat-form-field>
+
+          <!-- Company Name -->
+          <mat-form-field appearance="outline" class="flex-2">
+            <mat-label>Company Name</mat-label>
+            <input matInput formControlName="name" placeholder="e.g. Apple Inc." />
+            <mat-icon matPrefix class="field-icon">business</mat-icon>
+            @if (form.controls.name.hasError('required')) {
+              <mat-error>Company name is required</mat-error>
+            }
+          </mat-form-field>
+        </div>
+
+        <div class="form-row">
+          <!-- Yahoo Finance Ticker -->
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Yahoo Finance Ticker (yf_ticker)</mat-label>
+            <input
+              matInput
+              formControlName="yf_ticker"
+              placeholder="e.g. AAPL or PTT.BK"
+              (input)="onYfTickerInput()"
+            />
+            <mat-icon matPrefix class="field-icon">query_stats</mat-icon>
+            <mat-hint>Used to fetch market data (e.g. AAPL for US, PTT.BK for Thailand)</mat-hint>
+            @if (form.controls.yf_ticker.hasError('required')) {
+              <mat-error>Yahoo Finance ticker is required</mat-error>
+            }
+          </mat-form-field>
+        </div>
+
+        <!-- Section 2: Market & Classification -->
+        <div class="section-title">
+          <span>Market & Classification</span>
+        </div>
+
+        <div class="form-row">
+          <!-- Country -->
+          <mat-form-field appearance="outline" class="flex-1">
+            <mat-label>Country</mat-label>
+            <mat-select formControlName="country" (selectionChange)="onCountryChange($event.value)">
+              @for (country of countryOptions; track country.value) {
+                <mat-option [value]="country.value">{{ country.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <!-- Currency -->
+          <mat-form-field appearance="outline" class="flex-1">
+            <mat-label>Currency</mat-label>
+            <mat-select formControlName="currency">
+              @for (curr of currencyOptions; track curr) {
+                <mat-option [value]="curr">{{ curr }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <!-- Exchange -->
+          <mat-form-field appearance="outline" class="flex-1">
+            <mat-label>Exchange</mat-label>
+            <input matInput formControlName="exchange" placeholder="e.g. NASDAQ, SET" />
+            <mat-hint>Optional</mat-hint>
+          </mat-form-field>
+        </div>
+
+        <div class="form-row">
+          <!-- Sector -->
+          <mat-form-field appearance="outline" class="flex-1">
+            <mat-label>Sector</mat-label>
+            <input matInput formControlName="sector" placeholder="e.g. Technology" />
+            <mat-hint>Optional</mat-hint>
+          </mat-form-field>
+
+          <!-- Industry -->
+          <mat-form-field appearance="outline" class="flex-1">
+            <mat-label>Industry</mat-label>
+            <input matInput formControlName="industry" placeholder="e.g. Consumer Electronics" />
+            <mat-hint>Optional</mat-hint>
+          </mat-form-field>
+        </div>
+
+        <!-- Actions -->
+        <div class="card-actions">
+          <button type="button" mat-button (click)="onReset()" [disabled]="isSubmitting()">
+            Reset
+          </button>
+
+          <button
+            type="submit"
+            mat-flat-button
+            [disabled]="isSubmitting() || form.invalid"
+            class="submit-button"
+          >
+            @if (isSubmitting()) {
+              <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
+            } @else {
+              <mat-icon>add</mat-icon>
+            }
+            <span>{{ isSubmitting() ? 'Syncing 1-Yr History...' : 'Add & Sync Stock' }}</span>
+          </button>
+        </div>
+      </form>
+    </mat-card-content>
+  </mat-card>
+</div>
