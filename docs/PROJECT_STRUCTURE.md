@@ -10,7 +10,9 @@ This document details the architecture and repository layout for the Goose appli
 goose/
 ├── docs/                      # Architectural & design specifications
 │   ├── API_DESIGN.md          # REST API endpoints, schemas, and sync specifications
+│   ├── CODE_AUDIT_REPORT.md   # Ranked codebase audit findings and remediation order
 │   ├── DATABASE_DESIGN.md     # Relational schema, ER diagram, and SQLite configuration
+│   ├── PERSONAL_ACCOUNTING_SPECIFICATION.md # Personal accounting spec & incremental coding plan
 │   ├── PROJECT_STRUCTURE.md   # System architecture and workspace layout (this document)
 │   └── TODO_EARNINGS_AND_ANALYST_RATINGS.md # Temporary feature backlog for sentiment tracking
 │

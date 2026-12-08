@@ -56,6 +56,8 @@ For the full workspace layout and rationale, see [`docs/PROJECT_STRUCTURE.md`](d
 * **Project Architecture:** [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)
 * **REST API & Sync Pipeline:** [`docs/API_DESIGN.md`](docs/API_DESIGN.md)
 * **Database Schema & SQLite Setup:** [`docs/DATABASE_DESIGN.md`](docs/DATABASE_DESIGN.md)
+* **Personal Accounting Specification:** [`docs/PERSONAL_ACCOUNTING_SPECIFICATION.md`](docs/PERSONAL_ACCOUNTING_SPECIFICATION.md)
+* **Codebase Audit Report:** [`docs/CODE_AUDIT_REPORT.md`](docs/CODE_AUDIT_REPORT.md)
 * **Portfolio Optimization Notes:** [`experiment/portfolio_optimization_idea.md`](experiment/portfolio_optimization_idea.md)
 
 ---
