@@ -2,7 +2,7 @@ import datetime
 from decimal import Decimal
 import logging
 import pandas as pd
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 import yfinance as yf
 
 from app.core.market import (
@@ -138,9 +138,38 @@ def _save_ticker_history(
     volumes = valid_df["Volume"].astype(int).tolist()
     dividends = [Decimal(f"{v:.2f}") for v in div_series]
 
+    settled_dates = [
+        p_date
+        for p_date in dates
+        if is_session_settled(stock.country, stock.exchange, p_date)
+    ]
+    if not settled_dates:
+        return 0, 0
+
+    min_date = min(settled_dates)
+    max_date = max(settled_dates)
+
+    existing_price_dates = set(
+        session.exec(
+            select(col(StockPrice.date)).where(
+                StockPrice.stock_id == stock.id,
+                StockPrice.date >= min_date,
+                StockPrice.date <= max_date,
+            )
+        ).all()
+    )
+    existing_div_dates = set(
+        session.exec(
+            select(col(StockDividend.ex_date)).where(
+                StockDividend.stock_id == stock.id,
+                StockDividend.ex_date >= min_date,
+                StockDividend.ex_date <= max_date,
+            )
+        ).all()
+    )
+
     new_prices = 0
     new_dividends = 0
-    seen_dates: set[datetime.date] = set()
 
     # 3. Insert only settled trading days into StockPrice
     for p_date, p_open, p_high, p_low, p_close, p_adj, p_vol, p_div in zip(
@@ -153,31 +182,30 @@ def _save_ticker_history(
             )
             continue
 
-        if p_date in seen_dates:
-            continue
-        seen_dates.add(p_date)
-
-        price_record = StockPrice(
-            stock_id=stock.id,
-            date=p_date,
-            open=p_open,
-            high=p_high,
-            low=p_low,
-            close=p_close,
-            adj_close=p_adj,
-            volume=p_vol,
-        )
-        session.add(price_record)
-        new_prices += 1
+        if p_date not in existing_price_dates:
+            price_record = StockPrice(
+                stock_id=stock.id,
+                date=p_date,
+                open=p_open,
+                high=p_high,
+                low=p_low,
+                close=p_close,
+                adj_close=p_adj,
+                volume=p_vol,
+            )
+            session.add(price_record)
+            existing_price_dates.add(p_date)
+            new_prices += 1
 
         # Record cash dividend payouts
-        if p_div > Decimal("0.0"):
+        if p_div > Decimal("0.0") and p_date not in existing_div_dates:
             div_record = StockDividend(
                 stock_id=stock.id,
                 ex_date=p_date,
                 amount=p_div,
             )
             session.add(div_record)
+            existing_div_dates.add(p_date)
             new_dividends += 1
 
     return new_prices, new_dividends
