@@ -1,6 +1,7 @@
 import datetime
 from sqlmodel import Session, desc, or_, select
 
+from app.core.market import get_market_local_now
 from models import Stock, StockPrice
 from shared.schemas.price import StockChangeResponse
 from shared.schemas.stock import StockResponse
@@ -61,7 +62,7 @@ def calculate_stock_changes(
         ).first()
         price_current = float(latest_record.close) if latest_record else None
 
-    today = datetime.date.today()
+    today = get_market_local_now(stock.country, stock.exchange).date()
 
     def _get_price(days_ago: int) -> float | None:
         assert stock.id is not None

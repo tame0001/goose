@@ -298,7 +298,6 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
        in a single yf.download() call.
     """
     stocks = session.exec(select(Stock).where(Stock.is_active == True)).all()  # noqa: E712
-    today = datetime.date.today()
 
     results: list[StockSyncResult] = []
     batches_by_date: dict[datetime.date, list[Stock]] = {}
@@ -327,8 +326,6 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
             batches_by_date.setdefault(start_date, []).append(stock)
 
     # Step 2: Download each batch in a single call
-    end_date = today + datetime.timedelta(days=1)
-
     for start_date, stock_batch in batches_by_date.items():
         tickers = [s.yf_ticker for s in stock_batch]
 
@@ -343,6 +340,11 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
             else:
                 error_count += 1
             continue
+
+        max_local_today = max(
+            get_market_local_now(s.country, s.exchange).date() for s in stock_batch
+        )
+        end_date = max_local_today + datetime.timedelta(days=1)
 
         # Multi-ticker batch download
         try:
