@@ -16,10 +16,10 @@
 | Priority | Severity | Count | Summary |
 | :--- | :--- | :---: | :--- |
 | **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
-| **P1** | High | 7 | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
+| **P1** | High | 6 open (1 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
 | **P2** | Medium | 7 | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **18 open (4 fixed)** | |
+| **Total** | | **17 open (5 fixed)** | |
 
 ---
 
@@ -31,7 +31,7 @@
 | ~~[BUG-02](#bug-02)~~ ✅ | **P0** | Sync Service | Non-idempotent inserts crash with `IntegrityError` — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L141-L211) |
 | ~~[BUG-03](#bug-03)~~ ✅ | **P0** | Sync Service | Unhandled `NaN` values crash `Volume` cast / corrupt `Decimal` — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L110-L157) |
 | ~~[BUG-04](#bug-04)~~ ✅ | **P0** | Sync Service | `_extract_ticker_df` MultiIndex fallback causes `KeyError` — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L81-L102) |
-| [BUG-05](#bug-05) | **P1** | Database Core | SQLite `PRAGMA foreign_keys=ON` is missing | [database.py](file:///home/tam/github/goose/backend/app/core/database.py#L23-L29) |
+| ~~[BUG-05](#bug-05)~~ ✅ | **P1** | Database Core | SQLite `PRAGMA foreign_keys=ON` is missing — *Fixed in `database.py`* | [database.py](file:///home/tam/github/goose/backend/app/core/database.py#L23-L30) |
 | [BUG-06](#bug-06) | **P1** | Sync & Analytics | Host `date.today()` used instead of market local date | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L255-L284) |
 | [BUG-07](#bug-07) | **P1** | Analytics / CRUD | Return changes use raw `close` instead of `adj_close` | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L27-L37) |
 | [BUG-08](#bug-08) | **P1** | Sync Service | `has_updates` falsely reports `"updated"` on empty data | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L230-L336) |
@@ -76,11 +76,9 @@
 
 ### P1 — High (Correctness, Integrity & Contract Bugs)
 
-#### <a id="bug-05"></a>BUG-05: SQLite Foreign Key Enforcement (`PRAGMA foreign_keys=ON`) Is Missing
-* **File**: [backend/app/core/database.py](file:///home/tam/github/goose/backend/app/core/database.py#L23-L29)
-* **Root Cause**: `set_sqlite_pragma` sets `journal_mode=WAL`, `synchronous=NORMAL`, and `busy_timeout=30000`, but omits `PRAGMA foreign_keys=ON;`. SQLite disables foreign key checks by default on every connection.
-* **Impact**: Orphaned child records or invalid `stock_id` / `account_id` / `category_id` references succeed silently. This is a critical prerequisite before implementing Personal Accounting tables.
-* **Recommended Fix**: Add `cursor.execute("PRAGMA foreign_keys=ON;")` inside `set_sqlite_pragma`.
+#### <a id="bug-05"></a>~~BUG-05: SQLite Foreign Key Enforcement (`PRAGMA foreign_keys=ON`) Is Missing~~ — ✅ Done
+* **File**: [backend/app/core/database.py](file:///home/tam/github/goose/backend/app/core/database.py#L23-L30)
+* **Resolution (2026-12-10)**: Added `cursor.execute("PRAGMA foreign_keys=ON;")` inside `set_sqlite_pragma`. Verified `PRAGMA foreign_keys` returns `1` on `app.core.database.engine` and inserting an orphan `StockPrice` raises `IntegrityError` on an in-memory SQLite engine using `set_sqlite_pragma`.
 
 #### <a id="bug-06"></a>BUG-06: Host `datetime.date.today()` Used Instead of Market Local Date
 * **Files**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L255-L284), [backend/app/crud/stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L64)
@@ -207,8 +205,8 @@
 To keep changes small and safe per `AGENTS.md`:
 
 1. **Batch A — Database, Security & Data Hygiene Blockers**:
-   - ~~`BUG-01`~~ ✅ (Done: Alembic revision `70e474035c46`); developer still needs to fix `BUG-19` (`UTP.BK` currency -> `THB`).
-   - Enable `PRAGMA foreign_keys=ON;` (`BUG-05`) and tighten CORS (`BUG-13`).
+   - ~~`BUG-01`~~ ✅ (Done: Alembic revision `70e474035c46`), ~~`BUG-05`~~ ✅ (`PRAGMA foreign_keys=ON`); developer still needs to fix `BUG-19` (`UTP.BK` currency -> `THB`).
+   - Tighten CORS (`BUG-13`).
 2. **Batch B — Stock Sync & API Correctness**:
    - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅; fix savepoints/commit ordering (`BUG-17`), `has_updates` (`BUG-08`), market-local dates (`BUG-06`), `adj_close` returns (`BUG-07`), `get_stock_by_symbol` (`BUG-09`), `add_stock` error/race handling (`BUG-11`), and `market.py` close boundary (`BUG-16`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:

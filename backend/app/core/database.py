@@ -17,12 +17,13 @@ engine = create_engine(
     echo=settings.SQL_ECHO,
 )
 
-# Apply SQLite-specific optimizations (WAL mode and busy timeout)
+# Apply SQLite-specific optimizations (WAL mode, busy timeout, foreign key enforcement)
 if settings.DATABASE_URL.startswith("sqlite"):
 
     @event.listens_for(engine, "connect")
     def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON;")
         cursor.execute("PRAGMA journal_mode=WAL;")
         cursor.execute("PRAGMA synchronous=NORMAL;")
         cursor.execute("PRAGMA busy_timeout=30000;")
