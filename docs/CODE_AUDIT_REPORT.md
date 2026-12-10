@@ -15,11 +15,11 @@
 
 | Priority | Severity | Count | Summary |
 | :--- | :--- | :---: | :--- |
-| **P0** | Critical | 4 | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
+| **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
 | **P1** | High | 7 | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
 | **P2** | Medium | 7 | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **22** | |
+| **Total** | | **18 open (4 fixed)** | |
 
 ---
 
@@ -27,10 +27,10 @@
 
 | ID | Priority | Area | Title | Primary Location |
 | :--- | :--- | :--- | :--- | :--- |
-| [BUG-01](#bug-01) | **P0** | Database / Migrations | Unmigrated schema drift (`StockGuidance` & `StockEarning`) | [models.py](file:///home/tam/github/goose/backend/models.py#L207-L376) |
-| [BUG-02](#bug-02) | **P0** | Sync Service | Non-idempotent inserts crash with `IntegrityError` | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L145-L183) |
-| [BUG-03](#bug-03) | **P0** | Sync Service | Unhandled `NaN` values crash `Volume` cast / corrupt `Decimal` | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L114-L140) |
-| [BUG-04](#bug-04) | **P0** | Sync Service | `_extract_ticker_df` MultiIndex fallback causes `KeyError` | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L81-L101) |
+| ~~[BUG-01](#bug-01)~~ ✅ | **P0** | Database / Migrations | Unmigrated schema drift (`StockGuidance` & `StockEarning`) — *Fixed in `70e474035c46`* | [models.py](file:///home/tam/github/goose/backend/models.py#L207-L376) |
+| ~~[BUG-02](#bug-02)~~ ✅ | **P0** | Sync Service | Non-idempotent inserts crash with `IntegrityError` — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L141-L211) |
+| ~~[BUG-03](#bug-03)~~ ✅ | **P0** | Sync Service | Unhandled `NaN` values crash `Volume` cast / corrupt `Decimal` — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L110-L157) |
+| ~~[BUG-04](#bug-04)~~ ✅ | **P0** | Sync Service | `_extract_ticker_df` MultiIndex fallback causes `KeyError` — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L81-L102) |
 | [BUG-05](#bug-05) | **P1** | Database Core | SQLite `PRAGMA foreign_keys=ON` is missing | [database.py](file:///home/tam/github/goose/backend/app/core/database.py#L23-L29) |
 | [BUG-06](#bug-06) | **P1** | Sync & Analytics | Host `date.today()` used instead of market local date | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L255-L284) |
 | [BUG-07](#bug-07) | **P1** | Analytics / CRUD | Return changes use raw `close` instead of `adj_close` | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L27-L37) |
@@ -56,29 +56,21 @@
 
 ### P0 — Critical (Data Integrity & Runtime Crashes)
 
-#### <a id="bug-01"></a>BUG-01: Unmigrated Schema Drift (`StockGuidance` and `StockEarning` Columns)
-* **Files**: [backend/models.py](file:///home/tam/github/goose/backend/models.py#L207-L376), [feff48c4a0e5_update_analyst_target_add_earnings_and_.py](file:///home/tam/github/goose/backend/migrations/versions/feff48c4a0e5_update_analyst_target_add_earnings_and_.py#L57-L84), [backend/migrations/env.py](file:///home/tam/github/goose/backend/migrations/env.py#L9-L16)
-* **Root Cause**: `backend/models.py` defines the `StockGuidance` table (`stock_guidance`) and 5 columns on `StockEarning` (`rev_estimate`, `rev_reported`, `rev_surprise_pct`, `data_source`, `is_verified`), but `backend/db.sql` is at Alembic revision `feff48c4a0e5`, which neither creates `stock_guidance` nor includes those 5 `stock_earning` columns.
-* **Impact**: Any query, insert, or relationship traversal touching `StockEarning` or `StockGuidance` fails at runtime with `sqlite3.OperationalError: no such column / no such table`. Furthermore, generating a new migration for Personal Accounting would mix pending investment table changes into the accounting migration unless resolved first.
-* **Recommended Fix**: Developer backs up the database (`make backup`), generates and inspects the pending investment migration (`uv run alembic revision --autogenerate -m "add_stock_guidance_and_earning_revenue"`), and applies `uv run alembic upgrade head`.
+#### <a id="bug-01"></a>~~BUG-01: Unmigrated Schema Drift (`StockGuidance` and `StockEarning` Columns)~~ — ✅ Done (Rev `70e474035c46`)
+* **Files**: [backend/models.py](file:///home/tam/github/goose/backend/models.py#L207-L376), [70e474035c46_add_stock_guidance_and_earning_table.py](file:///home/tam/github/goose/backend/migrations/versions/70e474035c46_add_stock_guidance_and_earning_table.py), [backend/migrations/env.py](file:///home/tam/github/goose/backend/migrations/env.py#L9-L16)
+* **Resolution (2026-12-08)**: Verified in `backend/db.sql` at Alembic revision `70e474035c46`: `stock_guidance` table and all 5 `stock_earning` columns (`rev_estimate`, `rev_reported`, `rev_surprise_pct`, `data_source`, `is_verified`) are now present.
 
-#### <a id="bug-02"></a>BUG-02: Non-Idempotent Inserts in `_save_ticker_history` Cause `IntegrityError`
-* **File**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L145-L183) (and callers at [L226-L227](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L226-L227), [L330-L354](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L330-L354))
-* **Root Cause**: `_save_ticker_history` blindly constructs new `StockPrice` and `StockDividend` ORM rows and calls `session.add(...)` without checking existing `(stock_id, date)` / `(stock_id, ex_date)` rows or using `INSERT OR IGNORE` / upsert.
-* **Impact**: Re-running `sync_stock_data(..., force_full_year=True)`, overlapping date windows returned by `yfinance`, or re-syncing after partial updates triggers `sqlalchemy.exc.IntegrityError` on `uq_stock_price_stock_date` or `uq_stock_dividend_stock_date` and rolls back the entire commit (including other tickers in the same batch).
-* **Recommended Fix**: Pre-query existing dates for `[min_date, max_date]` (or use SQLite `sqlite.insert(...).on_conflict_do_nothing(...)`) for both `StockPrice` and `StockDividend`.
+#### <a id="bug-02"></a>~~BUG-02: Non-Idempotent Inserts in `_save_ticker_history` Cause `IntegrityError`~~ — ✅ Done
+* **File**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L141-L211)
+* **Resolution (2026-12-09)**: `_save_ticker_history` now pre-queries existing `StockPrice.date` and `StockDividend.ex_date` values across `[min(settled_dates), max(settled_dates)]` and skips already-recorded dates independently. Verified with `ruff check`, `ruff format --check`, `pyright`, and an in-memory SQLite idempotency check.
 
-#### <a id="bug-03"></a>BUG-03: Unhandled `NaN` Values Crash `Volume.astype(int)` and Corrupt `Decimal`
-* **File**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L114-L140)
-* **Root Cause**: Line 114 only calls `history.dropna(subset=["Close"])`. If `yfinance` returns rows where `Close` is present (or forward-filled) while `Open`, `High`, `Low`, `Adj Close`, `Volume`, or `Dividends` is `NaN`, line 138 (`valid_df["Volume"].astype(int)`) raises `pandas.errors.IntCastingNaNError`, and `Decimal(f"{v:.2f}")` produces `Decimal('NaN')` for OHLC/Dividends.
-* **Impact**: Crashes stock syncs on thinly traded tickers, holidays/half-days, or partial Yahoo Finance feeds, or inserts `NaN` values into SQLite numeric columns.
-* **Recommended Fix**: Drop rows with `NaN` in required OHLC columns (`["Open", "High", "Low", "Close"]`), fallback `Adj Close` per-row where missing, fill `Volume` `NaN`s with `0` before `.astype(int)`, and fill `Dividends` `NaN`s with `0.0`.
+#### <a id="bug-03"></a>~~BUG-03: Unhandled `NaN` Values Crash `Volume.astype(int)` and Corrupt `Decimal`~~ — ✅ Done
+* **File**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L110-L157)
+* **Resolution (2026-12-09)**: `_save_ticker_history` now guards missing `"Close"`/`"Open"`/`"High"`/`"Low"` columns, drops `NaN` OHLC rows after updating `latest_price` from valid `Close` values, falls back `Adj Close` per-row to `Close`, and fills `Volume` / `Dividends` `NaN`s with `0` / `0.0`. Verified with `ruff check`, `ruff format --check`, `pyright`, and an in-memory SQLite `NaN` test.
 
-#### <a id="bug-04"></a>BUG-04: `_extract_ticker_df` Falls Back to Full MultiIndex DataFrame
-* **File**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L81-L101)
-* **Root Cause**: When `batch_df` has a `MultiIndex` (from `yf.download`) and `ticker` is missing from both level 0 and level 1 (e.g., an invalid or failed symbol in a multi-ticker download), `_extract_ticker_df` falls through to `return df` on line 101.
-* **Impact**: `_save_ticker_history` receives a MultiIndex DataFrame whose columns are `(ticker, field)` rather than `"Close"`, raising `KeyError: ['Close']` and aborting the entire batch loop.
-* **Recommended Fix**: Inside the `isinstance(df.columns, pd.MultiIndex)` branch, return `pd.DataFrame()` when `ticker` is not found instead of falling through to `return df`.
+#### <a id="bug-04"></a>~~BUG-04: `_extract_ticker_df` Falls Back to Full MultiIndex DataFrame~~ — ✅ Done
+* **File**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L81-L102)
+* **Resolution (2026-12-09)**: `_extract_ticker_df` now checks `get_level_values(0)` / `get_level_values(1)` on `MultiIndex` columns and explicitly returns `pd.DataFrame()` when the requested ticker is absent. Verified with `ruff check`, `ruff format --check`, `pyright`, and MultiIndex extraction checks.
 
 ---
 
@@ -215,9 +207,9 @@
 To keep changes small and safe per `AGENTS.md`:
 
 1. **Batch A — Database, Security & Data Hygiene Blockers**:
-   - Developer resolves `BUG-01` (backup + pending Alembic migration) and fixes `BUG-19` (`UTP.BK` currency -> `THB`).
+   - ~~`BUG-01`~~ ✅ (Done: Alembic revision `70e474035c46`); developer still needs to fix `BUG-19` (`UTP.BK` currency -> `THB`).
    - Enable `PRAGMA foreign_keys=ON;` (`BUG-05`) and tighten CORS (`BUG-13`).
 2. **Batch B — Stock Sync & API Correctness**:
-   - Fix `_save_ticker_history` idempotency (`BUG-02`), `NaN` handling (`BUG-03`), `_extract_ticker_df` (`BUG-04`), savepoints/commit ordering (`BUG-17`), `has_updates` (`BUG-08`), market-local dates (`BUG-06`), `adj_close` returns (`BUG-07`), `get_stock_by_symbol` (`BUG-09`), `add_stock` error/race handling (`BUG-11`), and `market.py` close boundary (`BUG-16`).
+   - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅; fix savepoints/commit ordering (`BUG-17`), `has_updates` (`BUG-08`), market-local dates (`BUG-06`), `adj_close` returns (`BUG-07`), `get_stock_by_symbol` (`BUG-09`), `add_stock` error/race handling (`BUG-11`), and `market.py` close boundary (`BUG-16`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:
    - Fix trailing slashes, TS `Decimal` types & Pydantic/Angular validation parity (`BUG-10`), `get_all_stocks` N+1 + fallback (`BUG-14`), broken `app.spec.ts` + add `pytest` suite (`BUG-12`), SSR/API URL config (`BUG-15`), `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).

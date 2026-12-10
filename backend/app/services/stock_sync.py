@@ -85,19 +85,20 @@ def _extract_ticker_df(df: pd.DataFrame, ticker: str) -> pd.DataFrame:
 
     if isinstance(df.columns, pd.MultiIndex):
         # When grouped by ticker (level 0 is ticker)
-        if ticker in df.columns.levels[0]:
+        if ticker in df.columns.get_level_values(0):
             sub_df = df[ticker]
             if isinstance(sub_df, pd.DataFrame):
                 return sub_df
             if isinstance(sub_df, pd.Series):
                 return sub_df.to_frame()
         # When grouped by column (level 1 is ticker)
-        if len(df.columns.levels) > 1 and ticker in df.columns.levels[1]:
+        if df.columns.nlevels > 1 and ticker in df.columns.get_level_values(1):
             sub_df = df.xs(ticker, axis=1, level=1)
             if isinstance(sub_df, pd.DataFrame):
                 return sub_df
             if isinstance(sub_df, pd.Series):
                 return sub_df.to_frame()
+        return pd.DataFrame()
     return df
 
 
@@ -108,34 +109,51 @@ def _save_ticker_history(
 ) -> tuple[int, int]:
     """Process history DataFrame: update Stock.latest_price and save settled daily bars."""
     assert stock.id is not None
-    if history.empty:
+    if history.empty or "Close" not in history.columns:
         return 0, 0
 
-    valid_df = history.dropna(subset=["Close"])
-    if valid_df.empty:
+    valid_close_df = history.dropna(subset=["Close"])
+    if valid_close_df.empty:
         return 0, 0
 
     # 1. Update Stock entity with the very latest quote & update timestamp
-    latest_val = Decimal(f"{valid_df['Close'].iloc[-1]:.2f}")
+    latest_val = Decimal(f"{valid_close_df['Close'].iloc[-1]:.2f}")
     stock.latest_price = latest_val
     stock.latest_price_update_at = datetime.datetime.now(datetime.timezone.utc)
     session.add(stock)
 
+    required_ohlc = ["Open", "High", "Low", "Close"]
+    if not all(col_name in valid_close_df.columns for col_name in required_ohlc):
+        return 0, 0
+
+    ohlc_df = valid_close_df.dropna(subset=required_ohlc)
+    if ohlc_df.empty:
+        return 0, 0
+
     # 2. Extract strongly-typed column vectors
-    adj_series = valid_df["Adj Close"] if "Adj Close" in valid_df else valid_df["Close"]
+    adj_series = (
+        ohlc_df["Adj Close"].fillna(ohlc_df["Close"])
+        if "Adj Close" in ohlc_df
+        else ohlc_df["Close"]
+    )
     div_series = (
-        valid_df["Dividends"]
-        if "Dividends" in valid_df
-        else pd.Series(0.0, index=valid_df.index)
+        ohlc_df["Dividends"].fillna(0.0)
+        if "Dividends" in ohlc_df
+        else pd.Series(0.0, index=ohlc_df.index)
+    )
+    vol_series = (
+        ohlc_df["Volume"].fillna(0)
+        if "Volume" in ohlc_df
+        else pd.Series(0, index=ohlc_df.index)
     )
 
-    dates = [ts.date() for ts in valid_df.index]
-    opens = [Decimal(f"{v:.2f}") for v in valid_df["Open"]]
-    highs = [Decimal(f"{v:.2f}") for v in valid_df["High"]]
-    lows = [Decimal(f"{v:.2f}") for v in valid_df["Low"]]
-    closes = [Decimal(f"{v:.2f}") for v in valid_df["Close"]]
+    dates = [ts.date() for ts in ohlc_df.index]
+    opens = [Decimal(f"{v:.2f}") for v in ohlc_df["Open"]]
+    highs = [Decimal(f"{v:.2f}") for v in ohlc_df["High"]]
+    lows = [Decimal(f"{v:.2f}") for v in ohlc_df["Low"]]
+    closes = [Decimal(f"{v:.2f}") for v in ohlc_df["Close"]]
     adj_closes = [Decimal(f"{v:.2f}") for v in adj_series]
-    volumes = valid_df["Volume"].astype(int).tolist()
+    volumes = vol_series.astype(int).tolist()
     dividends = [Decimal(f"{v:.2f}") for v in div_series]
 
     settled_dates = [

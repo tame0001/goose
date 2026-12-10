@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Backend (`backend/`):** Applied Alembic migration (`70e474035c46`) to add `stock_guidance` and missing `stock_earning` columns.
+- **Backend (`backend/`):** Made `_save_ticker_history` inserts idempotent for `StockPrice` and `StockDividend` (`BUG-02`).
+- **Backend (`backend/`):** Sanitized `NaN` values across OHLCV, adjusted close, and dividend columns in `_save_ticker_history` (`BUG-03`).
+- **Backend (`backend/`):** Returned an empty DataFrame from `_extract_ticker_df` when a ticker is absent from MultiIndex download results (`BUG-04`).
+
 ## [0.1.0] - 2026-12-01
 
 ### Added
