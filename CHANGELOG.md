@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Backend (`backend/`):** Enabled `PRAGMA foreign_keys=ON` on SQLite connections in `set_sqlite_pragma` (`BUG-05`).
 - **Backend (`backend/`):** Used market local dates instead of host `date.today()` in `sync_all_active_stocks` and `calculate_stock_changes` (`BUG-06`).
 - **Backend (`backend/`):** Switched `get_close_price_on_date` and fallback latest-price lookups to `adj_close` for split/dividend-adjusted return calculations (`BUG-07`).
+- **Backend (`backend/`):** Tracked explicit `quote_updated` flag in `_save_ticker_history` so empty sync responses report `skipped` instead of `updated` (`BUG-08`).
 
 ## [0.1.0] - 2026-12-01
 

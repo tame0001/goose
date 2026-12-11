@@ -106,15 +106,15 @@ def _save_ticker_history(
     session: Session,
     stock: Stock,
     history: pd.DataFrame,
-) -> tuple[int, int]:
+) -> tuple[int, int, bool]:
     """Process history DataFrame: update Stock.latest_price and save settled daily bars."""
     assert stock.id is not None
     if history.empty or "Close" not in history.columns:
-        return 0, 0
+        return 0, 0, False
 
     valid_close_df = history.dropna(subset=["Close"])
     if valid_close_df.empty:
-        return 0, 0
+        return 0, 0, False
 
     # 1. Update Stock entity with the very latest quote & update timestamp
     latest_val = Decimal(f"{valid_close_df['Close'].iloc[-1]:.2f}")
@@ -124,11 +124,11 @@ def _save_ticker_history(
 
     required_ohlc = ["Open", "High", "Low", "Close"]
     if not all(col_name in valid_close_df.columns for col_name in required_ohlc):
-        return 0, 0
+        return 0, 0, True
 
     ohlc_df = valid_close_df.dropna(subset=required_ohlc)
     if ohlc_df.empty:
-        return 0, 0
+        return 0, 0, True
 
     # 2. Extract strongly-typed column vectors
     adj_series = (
@@ -162,7 +162,7 @@ def _save_ticker_history(
         if is_session_settled(stock.country, stock.exchange, p_date)
     ]
     if not settled_dates:
-        return 0, 0
+        return 0, 0, True
 
     min_date = min(settled_dates)
     max_date = max(settled_dates)
@@ -226,7 +226,7 @@ def _save_ticker_history(
             existing_div_dates.add(p_date)
             new_dividends += 1
 
-    return new_prices, new_dividends
+    return new_prices, new_dividends, True
 
 
 def sync_stock_data(
@@ -269,11 +269,11 @@ def sync_stock_data(
             reason=f"yfinance error: {str(exc)}",
         )
 
-    new_prices, new_divs = _save_ticker_history(session, stock, history)
+    new_prices, new_divs, quote_updated = _save_ticker_history(session, stock, history)
     session.commit()
 
     updated_date = get_latest_price_date(session, stock.id)
-    has_updates = new_prices > 0 or new_divs > 0 or (stock.latest_price is not None)
+    has_updates = new_prices > 0 or new_divs > 0 or quote_updated
 
     return StockSyncResult(
         yf_ticker=stock.yf_ticker,
@@ -283,7 +283,7 @@ def sync_stock_data(
         latest_date=updated_date,
         reason=f"Added {new_prices} prices, {new_divs} dividends, quote {stock.latest_price}"
         if has_updates
-        else reason,
+        else "No market data returned from yfinance",
     )
 
 
@@ -378,10 +378,10 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
         for stock in stock_batch:
             assert stock.id is not None
             ticker_df = _extract_ticker_df(batch_df, stock.yf_ticker)
-            new_prices, new_divs = _save_ticker_history(session, stock, ticker_df)
-            has_updates = (
-                new_prices > 0 or new_divs > 0 or (stock.latest_price is not None)
+            new_prices, new_divs, quote_updated = _save_ticker_history(
+                session, stock, ticker_df
             )
+            has_updates = new_prices > 0 or new_divs > 0 or quote_updated
 
             if has_updates:
                 updated_count += 1
@@ -395,7 +395,9 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
                     new_price_records=new_prices,
                     new_dividend_records=new_divs,
                     latest_date=get_latest_price_date(session, stock.id),
-                    reason=f"Batch processed: added {new_prices} prices, {new_divs} dividends, quote {stock.latest_price}",
+                    reason=f"Batch processed: added {new_prices} prices, {new_divs} dividends, quote {stock.latest_price}"
+                    if has_updates
+                    else "No market data returned from yfinance",
                 )
             )
 
