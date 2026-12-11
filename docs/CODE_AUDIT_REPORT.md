@@ -16,10 +16,10 @@
 | Priority | Severity | Count | Summary |
 | :--- | :--- | :---: | :--- |
 | **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
-| **P1** | High | 5 open (2 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
+| **P1** | High | 4 open (3 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
 | **P2** | Medium | 7 | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **16 open (6 fixed)** | |
+| **Total** | | **15 open (7 fixed)** | |
 
 ---
 
@@ -33,7 +33,7 @@
 | ~~[BUG-04](#bug-04)~~ ✅ | **P0** | Sync Service | `_extract_ticker_df` MultiIndex fallback causes `KeyError` — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L81-L102) |
 | ~~[BUG-05](#bug-05)~~ ✅ | **P1** | Database Core | SQLite `PRAGMA foreign_keys=ON` is missing — *Fixed in `database.py`* | [database.py](file:///home/tam/github/goose/backend/app/core/database.py#L23-L30) |
 | ~~[BUG-06](#bug-06)~~ ✅ | **P1** | Sync & Analytics | Host `date.today()` used instead of market local date — *Fixed in `stock_sync.py` & `crud/stock.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L347-L350) |
-| [BUG-07](#bug-07) | **P1** | Analytics / CRUD | Return changes use raw `close` instead of `adj_close` | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L27-L37) |
+| ~~[BUG-07](#bug-07)~~ ✅ | **P1** | Analytics / CRUD | Return changes use raw `close` instead of `adj_close` — *Fixed in `crud/stock.py`* | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L28-L63) |
 | [BUG-08](#bug-08) | **P1** | Sync Service | `has_updates` falsely reports `"updated"` on empty data | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L230-L336) |
 | [BUG-09](#bug-09) | **P1** | CRUD Lookup | `get_stock_by_symbol` is non-deterministic across markets | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L9-L14) |
 | [BUG-10](#bug-10) | **P1** | Web / API Contract | Trailing-slash 307 redirect, `Decimal` vs `number`, validation mismatch | [stock.service.ts](file:///home/tam/github/goose/web/src/app/core/services/stock.service.ts#L11) |
@@ -84,11 +84,9 @@
 * **Files**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L347-L350), [backend/app/crud/stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L65)
 * **Resolution (2026-12-10)**: `sync_all_active_stocks` now computes per-batch `end_date` from `max(get_market_local_now(s.country, s.exchange).date()) + 1 day`, and `calculate_stock_changes` uses `get_market_local_now(stock.country, stock.exchange).date()`. Verified with `ruff check`, `ruff format --check`, `pyright`, and a timezone-mocked test (`2026-12-10T03:30Z`: USA Dec 9 vs. Thailand Dec 10).
 
-#### <a id="bug-07"></a>BUG-07: Return Percentage Calculations Use Raw `close` Instead of `adj_close`
-* **File**: [backend/app/crud/stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L27-L37)
-* **Root Cause**: `get_close_price_on_date` selects `StockPrice.close` rather than `StockPrice.adj_close`, directly contradicting the design decision documented in [docs/DATABASE_DESIGN.md](file:///home/tam/github/goose/docs/DATABASE_DESIGN.md#L204-L206).
-* **Impact**: Any stock split (e.g., 10-for-1) or major special dividend causes false -90% drop readings in weekly/monthly/quarterly/yearly percentage changes.
-* **Recommended Fix**: Update `get_close_price_on_date` (and the fallback in `calculate_stock_changes`) to use `adj_close` for historical comparison, or consistently compare adjusted vs. unadjusted prices appropriately.
+#### <a id="bug-07"></a>~~BUG-07: Return Percentage Calculations Use Raw `close` Instead of `adj_close`~~ — ✅ Done
+* **File**: [backend/app/crud/stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L28-L63)
+* **Resolution (2026-12-10)**: Updated `get_close_price_on_date` and the `calculate_stock_changes` fallback to read `record.adj_close` instead of `record.close`. Verified with `ruff check`, `ruff format --check`, `pyright`, and a 10-for-1 split test.
 
 #### <a id="bug-08"></a>BUG-08: `has_updates` Falsely Reports `"updated"` on Empty Sync Results
 * **File**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L230), [L334-L336](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L334-L336)
@@ -206,6 +204,6 @@ To keep changes small and safe per `AGENTS.md`:
    - ~~`BUG-01`~~ ✅ (Done: Alembic revision `70e474035c46`), ~~`BUG-05`~~ ✅ (`PRAGMA foreign_keys=ON`); developer still needs to fix `BUG-19` (`UTP.BK` currency -> `THB`).
    - Tighten CORS (`BUG-13`).
 2. **Batch B — Stock Sync & API Correctness**:
-   - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅; fix savepoints/commit ordering (`BUG-17`), `has_updates` (`BUG-08`), `adj_close` returns (`BUG-07`), `get_stock_by_symbol` (`BUG-09`), `add_stock` error/race handling (`BUG-11`), and `market.py` close boundary (`BUG-16`).
+   - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅; fix savepoints/commit ordering (`BUG-17`), `has_updates` (`BUG-08`), `get_stock_by_symbol` (`BUG-09`), `add_stock` error/race handling (`BUG-11`), and `market.py` close boundary (`BUG-16`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:
    - Fix trailing slashes, TS `Decimal` types & Pydantic/Angular validation parity (`BUG-10`), `get_all_stocks` N+1 + fallback (`BUG-14`), broken `app.spec.ts` + add `pytest` suite (`BUG-12`), SSR/API URL config (`BUG-15`), `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).

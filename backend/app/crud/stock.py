@@ -28,14 +28,14 @@ def get_latest_price_date(session: Session, stock_id: int) -> datetime.date | No
 def get_close_price_on_date(
     session: Session, stock_id: int, date: datetime.date
 ) -> float | None:
-    """Get the stock's closing price on or before a specific date."""
+    """Get the stock's adjusted closing price on or before a specific date."""
     record = session.exec(
         select(StockPrice)
         .where(StockPrice.stock_id == stock_id)
         .where(StockPrice.date <= date)
         .order_by(desc(StockPrice.date))
     ).first()
-    return float(record.close) if record else None
+    return float(record.adj_close) if record else None
 
 
 def _pct_change(current: float | None, previous: float | None) -> float | None:
@@ -60,7 +60,7 @@ def calculate_stock_changes(
             .where(StockPrice.stock_id == stock.id)
             .order_by(desc(StockPrice.date))
         ).first()
-        price_current = float(latest_record.close) if latest_record else None
+        price_current = float(latest_record.adj_close) if latest_record else None
 
     today = get_market_local_now(stock.country, stock.exchange).date()
 
