@@ -16,10 +16,10 @@
 | Priority | Severity | Count | Summary |
 | :--- | :--- | :---: | :--- |
 | **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
-| **P1** | High | 3 open (4 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
+| **P1** | High | 2 open (5 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
 | **P2** | Medium | 7 | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **14 open (8 fixed)** | |
+| **Total** | | **13 open (9 fixed)** | |
 
 ---
 
@@ -35,7 +35,7 @@
 | ~~[BUG-06](#bug-06)~~ ✅ | **P1** | Sync & Analytics | Host `date.today()` used instead of market local date — *Fixed in `stock_sync.py` & `crud/stock.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L347-L350) |
 | ~~[BUG-07](#bug-07)~~ ✅ | **P1** | Analytics / CRUD | Return changes use raw `close` instead of `adj_close` — *Fixed in `crud/stock.py`* | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L28-L63) |
 | ~~[BUG-08](#bug-08)~~ ✅ | **P1** | Sync Service | `has_updates` falsely reports `"updated"` on empty data — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L105-L404) |
-| [BUG-09](#bug-09) | **P1** | CRUD Lookup | `get_stock_by_symbol` is non-deterministic across markets | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L9-L14) |
+| ~~[BUG-09](#bug-09)~~ ✅ | **P1** | CRUD Lookup | `get_stock_by_symbol` is non-deterministic across markets — *Fixed in `crud/stock.py` & `stocks.py`* | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L9-L36) |
 | [BUG-10](#bug-10) | **P1** | Web / API Contract | Trailing-slash 307 redirect, `Decimal` vs `number`, validation mismatch | [stock.service.ts](file:///home/tam/github/goose/web/src/app/core/services/stock.service.ts#L11) |
 | [BUG-11](#bug-11) | **P1** | API Endpoints | `add_stock` commits before sync, swallows sync errors & races | [stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L126-L192) |
 | [BUG-12](#bug-12) | **P2** | Testing | Broken Angular unit test & zero backend/shared tests | [app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L4-L23) |
@@ -92,11 +92,9 @@
 * **File**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L105-L404)
 * **Resolution (2026-12-11)**: `_save_ticker_history` now returns `(new_prices, new_dividends, quote_updated)` so empty `yfinance` results report `status="skipped"` instead of false-positive `"updated"`. Verified with `ruff check`, `ruff format --check`, `pyright`, and mocked empty/intraday sync tests.
 
-#### <a id="bug-09"></a>BUG-09: `get_stock_by_symbol` Lookup Is Non-Deterministic Across Countries
-* **File**: [backend/app/crud/stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L9-L14)
-* **Root Cause**: `select(Stock).where(or_(Stock.yf_ticker == target, Stock.ticker == target)).first()` matches either `yf_ticker` or `ticker` in arbitrary DB order.
-* **Impact**: If both `A` (USA, `yf_ticker='A'`) and `A` (THAILAND, `yf_ticker='A.BK'`) exist, querying `/api/v1/stocks/A` could return `A.BK` instead of `A`.
-* **Recommended Fix**: Check exact `Stock.yf_ticker == target` first; only fall back to `Stock.ticker == target` (with optional `country` query param) if no `yf_ticker` matches.
+#### <a id="bug-09"></a>~~BUG-09: `get_stock_by_symbol` Lookup Is Non-Deterministic Across Countries~~ — ✅ Done
+* **Files**: [backend/app/crud/stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L9-L36), [backend/app/api/endpoints/stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L28-L35)
+* **Resolution (2026-12-11)**: `get_stock_by_symbol` now queries exact `Stock.yf_ticker` first, falls back to unique `Stock.ticker`, and raises `AmbiguousSymbolError` (mapped to HTTP `409 Conflict` via `_get_stock_or_404`) when multiple markets match. Verified with `ruff check`, `ruff format --check`, `pyright`, and `TestClient`.
 
 #### <a id="bug-10"></a>BUG-10: Frontend–Backend Contract, Trailing Slash & Validation Mismatches
 * **Files**:
@@ -202,6 +200,6 @@ To keep changes small and safe per `AGENTS.md`:
    - ~~`BUG-01`~~ ✅ (Done: Alembic revision `70e474035c46`), ~~`BUG-05`~~ ✅ (`PRAGMA foreign_keys=ON`); developer still needs to fix `BUG-19` (`UTP.BK` currency -> `THB`).
    - Tighten CORS (`BUG-13`).
 2. **Batch B — Stock Sync & API Correctness**:
-   - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅; fix savepoints/commit ordering (`BUG-17`), `get_stock_by_symbol` (`BUG-09`), `add_stock` error/race handling (`BUG-11`), and `market.py` close boundary (`BUG-16`).
+   - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅, ~~`BUG-09`~~ ✅; fix savepoints/commit ordering (`BUG-17`), `add_stock` error/race handling (`BUG-11`), and `market.py` close boundary (`BUG-16`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:
    - Fix trailing slashes, TS `Decimal` types & Pydantic/Angular validation parity (`BUG-10`), `get_all_stocks` N+1 + fallback (`BUG-14`), broken `app.spec.ts` + add `pytest` suite (`BUG-12`), SSR/API URL config (`BUG-15`), `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).

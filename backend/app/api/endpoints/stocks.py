@@ -3,7 +3,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, desc, select
 
 from app.core.database import get_db
-from app.crud.stock import calculate_stock_changes, get_all_stocks, get_stock_by_symbol
+from app.crud.stock import (
+    AmbiguousSymbolError,
+    calculate_stock_changes,
+    get_all_stocks,
+    get_stock_by_symbol,
+)
 from app.services.stock_sync import sync_all_active_stocks, sync_stock_data
 from models import Stock, StockDividend, StockPrice
 from shared.schemas import (
@@ -15,6 +20,16 @@ from shared.schemas import (
 )
 
 router = APIRouter()
+
+
+def _get_stock_or_404(db: Session, symbol: str) -> Stock:
+    try:
+        stock = get_stock_by_symbol(db, symbol)
+    except AmbiguousSymbolError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not stock:
+        raise HTTPException(status_code=404, detail=f"Stock {symbol} not found")
+    return stock
 
 
 @router.get("/", response_model=list[StockResponse])
@@ -36,9 +51,7 @@ def sync_stocks(
     Otherwise, checks and syncs all active stocks in the database.
     """
     if yf_ticker:
-        stock = get_stock_by_symbol(db, yf_ticker)
-        if not stock:
-            raise HTTPException(status_code=404, detail=f"Stock {yf_ticker} not found")
+        stock = _get_stock_or_404(db, yf_ticker)
 
         result = sync_stock_data(db, stock)
         return StockSyncSummary(
@@ -56,9 +69,7 @@ def sync_stocks(
 @router.get("/{yf_ticker}", response_model=StockResponse)
 def read_stock(yf_ticker: str, db: Session = Depends(get_db)):
     """Retrieve a single stock by yf_ticker (or local ticker)."""
-    stock = get_stock_by_symbol(db, yf_ticker)
-    if not stock:
-        raise HTTPException(status_code=404, detail=f"Stock {yf_ticker} not found")
+    stock = _get_stock_or_404(db, yf_ticker)
 
     assert stock.id is not None
     price_current, changes = calculate_stock_changes(db, stock)
@@ -92,9 +103,7 @@ def read_stock_prices(
     db: Session = Depends(get_db),
 ):
     """Retrieve daily historical prices for a stock."""
-    stock = get_stock_by_symbol(db, yf_ticker)
-    if not stock:
-        raise HTTPException(status_code=404, detail=f"Stock {yf_ticker} not found")
+    stock = _get_stock_or_404(db, yf_ticker)
 
     assert stock.id is not None
     query = select(StockPrice).where(StockPrice.stock_id == stock.id)
@@ -110,9 +119,7 @@ def read_stock_prices(
 @router.get("/{yf_ticker}/dividends", response_model=list[StockDividendResponse])
 def read_stock_dividends(yf_ticker: str, db: Session = Depends(get_db)):
     """Retrieve dividend distribution events for a stock."""
-    stock = get_stock_by_symbol(db, yf_ticker)
-    if not stock:
-        raise HTTPException(status_code=404, detail=f"Stock {yf_ticker} not found")
+    stock = _get_stock_or_404(db, yf_ticker)
 
     assert stock.id is not None
     query = (

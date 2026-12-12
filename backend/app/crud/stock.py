@@ -1,5 +1,5 @@
 import datetime
-from sqlmodel import Session, desc, or_, select
+from sqlmodel import Session, desc, select
 
 from app.core.market import get_market_local_now
 from models import Stock, StockPrice
@@ -7,12 +7,32 @@ from shared.schemas.price import StockChangeResponse
 from shared.schemas.stock import StockResponse
 
 
+class AmbiguousSymbolError(ValueError):
+    """Raised when a local ticker matches multiple stocks across countries."""
+
+    def __init__(self, symbol: str, yf_tickers: list[str]) -> None:
+        self.symbol = symbol
+        self.yf_tickers = yf_tickers
+        matches = ", ".join(yf_tickers)
+        super().__init__(
+            f"Symbol '{symbol}' is ambiguous across markets ({matches}); "
+            "please specify the exact yf_ticker"
+        )
+
+
 def get_stock_by_symbol(session: Session, symbol: str) -> Stock | None:
-    """Look up a stock by either yf_ticker or local ticker in a single normalized query."""
+    """Look up a stock deterministically by exact yf_ticker first, then unique local ticker."""
     target = symbol.strip().upper()
-    return session.exec(
-        select(Stock).where(or_(Stock.yf_ticker == target, Stock.ticker == target))
-    ).first()
+    exact_match = session.exec(select(Stock).where(Stock.yf_ticker == target)).first()
+    if exact_match is not None:
+        return exact_match
+
+    matches = list(session.exec(select(Stock).where(Stock.ticker == target)).all())
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise AmbiguousSymbolError(target, [s.yf_ticker for s in matches])
+    return None
 
 
 def get_latest_price_date(session: Session, stock_id: int) -> datetime.date | None:
