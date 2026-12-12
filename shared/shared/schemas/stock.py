@@ -55,3 +55,4 @@ class StockResponse(StockBaseSchema):
     created_at: datetime.datetime | None = None
     change: StockChangeResponse | None = None
     earning: StockEarningResponse | None = None
+    sync_warning: str | None = None

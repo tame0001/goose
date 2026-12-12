@@ -16,10 +16,10 @@
 | Priority | Severity | Count | Summary |
 | :--- | :--- | :---: | :--- |
 | **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
-| **P1** | High | 1 open (6 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
+| **P1** | High | 0 open (7 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
 | **P2** | Medium | 7 | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **12 open (10 fixed)** | |
+| **Total** | | **11 open (11 fixed)** | |
 
 ---
 
@@ -37,7 +37,7 @@
 | ~~[BUG-08](#bug-08)~~ ✅ | **P1** | Sync Service | `has_updates` falsely reports `"updated"` on empty data — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L105-L404) |
 | ~~[BUG-09](#bug-09)~~ ✅ | **P1** | CRUD Lookup | `get_stock_by_symbol` is non-deterministic across markets — *Fixed in `crud/stock.py` & `stocks.py`* | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L9-L36) |
 | ~~[BUG-10](#bug-10)~~ ✅ | **P1** | Web / API Contract | Trailing-slash 307 redirect, `Decimal` vs `number`, validation mismatch — *Fixed across `stocks.py`, `shared`, `web`* | [stock.py](file:///home/tam/github/goose/shared/shared/schemas/stock.py#L21-L45) |
-| [BUG-11](#bug-11) | **P1** | API Endpoints | `add_stock` commits before sync, swallows sync errors & races | [stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L126-L192) |
+| ~~[BUG-11](#bug-11)~~ ✅ | **P1** | API Endpoints | `add_stock` commits before sync, swallows sync errors & races — *Fixed across `stocks.py`, `shared`, `web`* | [stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L136-L227) |
 | [BUG-12](#bug-12) | **P2** | Testing | Broken Angular unit test & zero backend/shared tests | [app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L4-L23) |
 | [BUG-13](#bug-13) | **P2** | Security | Permissive CORS `allow_origins=["*"]` with credentials | [main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L32) |
 | [BUG-14](#bug-14) | **P2** | Performance / CRUD | N+1 queries in `get_all_stocks` & discarded `price_current` | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L87-L116) |
@@ -100,13 +100,9 @@
 * **Files**: [backend/app/api/endpoints/stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L35-L133), [shared/shared/schemas/stock.py](file:///home/tam/github/goose/shared/shared/schemas/stock.py#L21-L45), [web/src/app/core/models/stock.model.ts](file:///home/tam/github/goose/web/src/app/core/models/stock.model.ts#L1-L39), [web/src/app/features/stocks/stock-create/stock-create.component.ts](file:///home/tam/github/goose/web/src/app/features/stocks/stock-create/stock-create.component.ts#L15-L70)
 * **Resolution (2026-12-12)**: Updated FastAPI collection routes to `@router.get("")`/`@router.post("")`, added DB-aligned length bounds and whitespace stripping/normalization validators on `StockCreateRequest`, typed `latest_price` as `string | null` and added `change`/`earning` in `stock.model.ts`, and aligned Angular validators (`nonBlankValidator` + matching `maxLength`). Verified backend with `ruff check`, `ruff format --check`, `pyright`, and `TestClient(follow_redirects=False)` (`web/` CLI checks await `npm --prefix web install`).
 
-#### <a id="bug-11"></a>BUG-11: `add_stock` Commits Before Sync, Swallows Sync Errors & Lacks Race Handling
-* **File**: [backend/app/api/endpoints/stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L126-L192)
-* **Root Cause**:
-  1. `add_stock` commits `Stock` to SQLite (`L167`) before calling `sync_stock_data(db, stock, force_full_year=True)` (`L171`), and never inspects the returned `StockSyncResult.status`. If `yf_ticker` is invalid or `yfinance` fails, the API still returns `201 Created` and the UI displays `"✅ Stock ... added! 1-year history synced."`.
-  2. Duplicate checks (`L134-L153`) are vulnerable to concurrent race conditions (raising an unhandled `IntegrityError` -> HTTP 500 instead of 400/409).
-  3. `sector` and `industry` (`L162-L163`) are not stripped, unlike `ticker` and `name`.
-* **Recommended Fix**: Catch `IntegrityError` and return HTTP `409 Conflict`; strip optional string fields; surface sync warnings/errors in the response or fail/rollback if the ticker cannot be resolved (or document partial creation clearly).
+#### <a id="bug-11"></a>~~BUG-11: `add_stock` Commits Before Sync, Swallows Sync Errors & Lacks Race Handling~~ — ✅ Done
+* **Files**: [backend/app/api/endpoints/stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L136-L227), [shared/shared/schemas/stock.py](file:///home/tam/github/goose/shared/shared/schemas/stock.py#L49-L58), [web/src/app/core/models/stock.model.ts](file:///home/tam/github/goose/web/src/app/core/models/stock.model.ts#L25-L42), [web/src/app/features/stocks/stock-create/stock-create.component.ts](file:///home/tam/github/goose/web/src/app/features/stocks/stock-create/stock-create.component.ts#L133-L147)
+* **Resolution (2026-12-12)**: Wrapped `db.commit()` in `add_stock` to convert `IntegrityError` races into HTTP `409 Conflict`, added `sync_warning` to `StockResponse` when initial backfill does not finish with `"updated"`, and updated Angular's snackbar message to display warnings accurately. Verified backend with `ruff check`, `ruff format --check`, `pyright`, and `TestClient`.
 
 ---
 
@@ -191,6 +187,6 @@ To keep changes small and safe per `AGENTS.md`:
    - ~~`BUG-01`~~ ✅ (Done: Alembic revision `70e474035c46`), ~~`BUG-05`~~ ✅ (`PRAGMA foreign_keys=ON`); developer still needs to fix `BUG-19` (`UTP.BK` currency -> `THB`).
    - Tighten CORS (`BUG-13`).
 2. **Batch B — Stock Sync & API Correctness**:
-   - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅, ~~`BUG-09`~~ ✅; fix savepoints/commit ordering (`BUG-17`), `add_stock` error/race handling (`BUG-11`), and `market.py` close boundary (`BUG-16`).
+   - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅, ~~`BUG-09`~~ ✅, ~~`BUG-11`~~ ✅; fix savepoints/commit ordering (`BUG-17`) and `market.py` close boundary (`BUG-16`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:
    - ~~`BUG-10`~~ ✅; fix `get_all_stocks` N+1 + fallback (`BUG-14`), broken `app.spec.ts` + add `pytest` suite (`BUG-12`), SSR/API URL config (`BUG-15`), `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).

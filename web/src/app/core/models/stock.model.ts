@@ -38,4 +38,5 @@ export interface StockResponse {
   created_at?: string | null;
   change?: StockChangeResponse | null;
   earning?: StockEarningResponse | null;
+  sync_warning?: string | null;
 }

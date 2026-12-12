@@ -1,5 +1,7 @@
 import datetime
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, desc, select
 
 from app.core.database import get_db
@@ -19,6 +21,7 @@ from shared.schemas import (
     StockSyncSummary,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -171,12 +174,35 @@ def add_stock(stock_in: StockCreateRequest, db: Session = Depends(get_db)):
         is_active=stock_in.is_active,
     )
     db.add(stock)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Stock '{clean_yf_ticker}' "
+                f"({clean_ticker} / {clean_country}) already exists"
+            ),
+        ) from exc
     db.refresh(stock)
 
     # Automatically backfill 1 year of historical OHLCV prices and dividends
-    sync_stock_data(db, stock, force_full_year=True)
+    sync_result = sync_stock_data(db, stock, force_full_year=True)
     db.refresh(stock)
+
+    sync_warning: str | None = None
+    if sync_result.status != "updated":
+        sync_warning = (
+            sync_result.reason
+            or f"Initial history sync finished with status '{sync_result.status}'"
+        )
+        logger.warning(
+            "Initial sync for %s did not update data (%s): %s",
+            stock.yf_ticker,
+            sync_result.status,
+            sync_warning,
+        )
 
     assert stock.id is not None
     price_current, changes = calculate_stock_changes(db, stock)
@@ -196,4 +222,5 @@ def add_stock(stock_in: StockCreateRequest, db: Session = Depends(get_db)):
         latest_price=stock.latest_price,
         latest_price_update_at=stock.latest_price_update_at,
         change=changes,
+        sync_warning=sync_warning,
     )

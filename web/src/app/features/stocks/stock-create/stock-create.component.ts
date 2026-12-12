@@ -133,15 +133,14 @@ export class StockCreateComponent {
     this.stockService.createStock(payload).subscribe({
       next: (stock) => {
         this.isSubmitting.set(false);
-        this.snackBar.open(
-          `✅ Stock ${stock.ticker} (${stock.name}) added! 1-year history synced.`,
-          'Dismiss',
-          {
-            duration: 6000,
-            horizontalPosition: 'center',
-            verticalPosition: 'bottom',
-          },
-        );
+        const message = stock.sync_warning
+          ? `⚠️ Stock ${stock.ticker} (${stock.name}) added, but initial sync did not complete: ${stock.sync_warning}`
+          : `✅ Stock ${stock.ticker} (${stock.name}) added! 1-year history synced.`;
+        this.snackBar.open(message, 'Dismiss', {
+          duration: stock.sync_warning ? 8000 : 6000,
+          horizontalPosition: 'center',
+          verticalPosition: 'bottom',
+        });
         this.onReset();
       },
       error: (err) => {
