@@ -1,5 +1,5 @@
 .PHONY: backend web sync backup version \
-	lint format \
+	lint format test-backend \
 	lint-backend format-backend format-check-backend typecheck-backend check-backend \
 	lint-web format-web format-check-web typecheck-web check-web \
 	check
@@ -27,6 +27,9 @@ typecheck-backend:
 	uv run pyright
 
 check-backend: lint-backend format-check-backend typecheck-backend
+
+test-backend:
+	PYTHONPATH=backend:shared uv run python -m unittest discover -s backend/tests -v
 
 # --- Angular (web) ---
 lint-web:

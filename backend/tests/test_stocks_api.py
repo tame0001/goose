@@ -1,0 +1,136 @@
+from decimal import Decimal
+import unittest
+from unittest.mock import patch
+
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session
+
+from models import Stock
+from shared.schemas.sync import StockSyncResult
+from tests.helpers import test_client, test_session
+
+
+class TestStocksApi(unittest.TestCase):
+    def test_list_stocks_no_redirect_and_decimal_as_string(self) -> None:
+        """GET /api/v1/stocks returns 200 directly with Decimal serialized as str."""
+        with test_session() as session:
+            session.add(
+                Stock(
+                    ticker="AAPL",
+                    name="Apple Inc.",
+                    yf_ticker="AAPL",
+                    country="USA",
+                    currency="USD",
+                    latest_price=Decimal("123.45"),
+                )
+            )
+            session.commit()
+
+            with test_client(session) as client:
+                resp = client.get("/api/v1/stocks", follow_redirects=False)
+                self.assertEqual(resp.status_code, 200)
+                body = resp.json()
+                self.assertEqual(len(body), 1)
+                self.assertEqual(body[0]["latest_price"], "123.45")
+
+    def test_create_stock_validation_and_normalization(self) -> None:
+        """Blank/long fields return 422 directly; blank optionals coerce to None."""
+        with test_session() as session, test_client(session) as client:
+            r_blank = client.post(
+                "/api/v1/stocks",
+                json={"ticker": "   ", "name": "Test", "yf_ticker": "TST"},
+                follow_redirects=False,
+            )
+            self.assertEqual(r_blank.status_code, 422)
+
+            r_long = client.post(
+                "/api/v1/stocks",
+                json={"ticker": "TOOLONGTICKER", "name": "Test", "yf_ticker": "TST"},
+                follow_redirects=False,
+            )
+            self.assertEqual(r_long.status_code, 422)
+
+            with patch(
+                "app.api.endpoints.stocks.sync_stock_data",
+                return_value=StockSyncResult(
+                    yf_ticker="MSFT", status="updated", new_price_records=5
+                ),
+            ):
+                r_ok = client.post(
+                    "/api/v1/stocks",
+                    json={
+                        "ticker": " msft ",
+                        "name": " Microsoft ",
+                        "yf_ticker": " msft ",
+                        "sector": "   ",
+                        "industry": "",
+                    },
+                    follow_redirects=False,
+                )
+            self.assertEqual(r_ok.status_code, 201)
+            data = r_ok.json()
+            self.assertEqual(data["ticker"], "MSFT")
+            self.assertIsNone(data["sector"])
+            self.assertIsNone(data["industry"])
+            self.assertIsNone(data["sync_warning"])
+
+    def test_create_stock_surfaces_sync_warning_and_handles_race(self) -> None:
+        """Sync failure returns 201 with sync_warning; IntegrityError returns 409."""
+        with test_session() as session, test_client(session) as client:
+            with patch(
+                "app.api.endpoints.stocks.sync_stock_data",
+                return_value=StockSyncResult(
+                    yf_ticker="BAD", status="error", reason="yfinance error: timeout"
+                ),
+            ):
+                r_warn = client.post(
+                    "/api/v1/stocks",
+                    json={"ticker": "BAD", "name": "Bad Corp", "yf_ticker": "BAD"},
+                )
+            self.assertEqual(r_warn.status_code, 201)
+            self.assertEqual(r_warn.json()["sync_warning"], "yfinance error: timeout")
+
+            with patch.object(
+                Session,
+                "commit",
+                side_effect=IntegrityError(
+                    "insert", {}, Exception("UNIQUE constraint failed")
+                ),
+            ):
+                r_race = client.post(
+                    "/api/v1/stocks",
+                    json={"ticker": "RACE", "name": "Race Corp", "yf_ticker": "RACE"},
+                )
+            self.assertEqual(r_race.status_code, 409)
+
+    def test_get_stock_ambiguous_returns_409_and_missing_returns_404(self) -> None:
+        """Ambiguous local ticker returns 409; unknown symbol returns 404."""
+        with test_session() as session:
+            session.add(
+                Stock(
+                    ticker="XYZ",
+                    name="XYZ Thai",
+                    yf_ticker="XYZ.BK",
+                    country="THAILAND",
+                    currency="THB",
+                )
+            )
+            session.add(
+                Stock(
+                    ticker="XYZ",
+                    name="XYZ UK",
+                    yf_ticker="XYZ.L",
+                    country="UK",
+                    currency="GBP",
+                )
+            )
+            session.commit()
+
+            with test_client(session) as client:
+                r_ambig = client.get("/api/v1/stocks/XYZ")
+                self.assertEqual(r_ambig.status_code, 409)
+                self.assertIn("XYZ.BK", r_ambig.json()["detail"])
+                self.assertIn("XYZ.L", r_ambig.json()["detail"])
+
+                r_missing = client.get("/api/v1/stocks/MISSING")
+                self.assertEqual(r_missing.status_code, 404)

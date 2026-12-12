@@ -17,9 +17,9 @@
 | :--- | :--- | :---: | :--- |
 | **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
 | **P1** | High | 0 open (7 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
-| **P2** | Medium | 7 | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
+| **P2** | Medium | 6 open (1 fixed) | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **11 open (11 fixed)** | |
+| **Total** | | **10 open (12 fixed)** | |
 
 ---
 
@@ -38,7 +38,7 @@
 | ~~[BUG-09](#bug-09)~~ ✅ | **P1** | CRUD Lookup | `get_stock_by_symbol` is non-deterministic across markets — *Fixed in `crud/stock.py` & `stocks.py`* | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L9-L36) |
 | ~~[BUG-10](#bug-10)~~ ✅ | **P1** | Web / API Contract | Trailing-slash 307 redirect, `Decimal` vs `number`, validation mismatch — *Fixed across `stocks.py`, `shared`, `web`* | [stock.py](file:///home/tam/github/goose/shared/shared/schemas/stock.py#L21-L45) |
 | ~~[BUG-11](#bug-11)~~ ✅ | **P1** | API Endpoints | `add_stock` commits before sync, swallows sync errors & races — *Fixed across `stocks.py`, `shared`, `web`* | [stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L136-L227) |
-| [BUG-12](#bug-12) | **P2** | Testing | Broken Angular unit test & zero backend/shared tests | [app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L4-L23) |
+| ~~[BUG-12](#bug-12)~~ ✅ | **P2** | Testing | Broken Angular unit test & zero backend/shared tests — *Fixed in `app.spec.ts` & `backend/tests/`* | [app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L1-L26) |
 | [BUG-13](#bug-13) | **P2** | Security | Permissive CORS `allow_origins=["*"]` with credentials | [main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L32) |
 | [BUG-14](#bug-14) | **P2** | Performance / CRUD | N+1 queries in `get_all_stocks` & discarded `price_current` | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L87-L116) |
 | [BUG-15](#bug-15) | **P2** | Web Config / SSR | Hardcoded `localhost:8000` URL & blanket SSR `Prerender` | [app.routes.server.ts](file:///home/tam/github/goose/web/src/app/app.routes.server.ts#L3-L8) |
@@ -108,11 +108,9 @@
 
 ### P2 — Medium (Tests, Security, Performance & Edge Cases)
 
-#### <a id="bug-12"></a>BUG-12: Broken Frontend Unit Test & Zero Backend/Shared Test Coverage
-* **File**: [web/src/app/app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L4-L23) (and repository-wide absence of `tests/`)
-* **Root Cause**: `app.spec.ts` still checks `expect(compiled.querySelector('h1')?.textContent).toContain('Hello, web')`, which fails against `web/src/app/app.html` (no `<h1>`, uses `RouterLink` without `provideRouter([])`). Meanwhile, `backend/` and `shared/` have zero `pytest` unit or integration tests.
-* **Impact**: Regressions in sync logic, market hours, API contracts, and UI components go undetected.
-* **Recommended Fix**: Update `app.spec.ts` to test actual `App` markup with `provideRouter([])`, add `StockCreateComponent` tests, and set up `pytest` + `httpx` TestClient in `backend/tests/`.
+#### <a id="bug-12"></a>~~BUG-12: Broken Frontend Unit Test & Zero Backend/Shared Test Coverage~~ — ✅ Done
+* **Files**: [web/src/app/app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L1-L26), [backend/tests/](file:///home/tam/github/goose/backend/tests/test_stocks_api.py), [Makefile](file:///home/tam/github/goose/Makefile#L31-L32)
+* **Resolution (2026-12-12)**: Fixed `app.spec.ts` to provide `provideRouter([])` and verify the Goose toolbar/navigation link, and added a 13-test stdlib `unittest` suite under `backend/tests/` (`make test-backend`) covering DB foreign keys, sync pipeline, CRUD logic, and REST endpoints (zero extra dependencies; Vitest execution in `web/` awaits `npm --prefix web install`). Verified with `ruff`, `pyright`, and `python -m unittest discover -s backend/tests -v` (13 passed).
 
 #### <a id="bug-13"></a>BUG-13: Overly Permissive CORS Configuration
 * **File**: [backend/app/main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L32)
@@ -189,4 +187,4 @@ To keep changes small and safe per `AGENTS.md`:
 2. **Batch B — Stock Sync & API Correctness**:
    - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅, ~~`BUG-09`~~ ✅, ~~`BUG-11`~~ ✅; fix savepoints/commit ordering (`BUG-17`) and `market.py` close boundary (`BUG-16`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:
-   - ~~`BUG-10`~~ ✅; fix `get_all_stocks` N+1 + fallback (`BUG-14`), broken `app.spec.ts` + add `pytest` suite (`BUG-12`), SSR/API URL config (`BUG-15`), `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).
+   - ~~`BUG-10`~~ ✅, ~~`BUG-12`~~ ✅; fix `get_all_stocks` N+1 + fallback (`BUG-14`), SSR/API URL config (`BUG-15`), `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).
