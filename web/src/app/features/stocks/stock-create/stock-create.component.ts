@@ -1,5 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  AbstractControl,
+  FormBuilder,
+  ReactiveFormsModule,
+  ValidationErrors,
+  Validators,
+} from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -10,6 +16,14 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { StockService } from '../../../core/services/stock.service';
 import { StockCreateRequest } from '../../../core/models/stock.model';
+
+function nonBlankValidator(control: AbstractControl): ValidationErrors | null {
+  const value = control.value;
+  if (typeof value === 'string' && value.length > 0 && value.trim().length === 0) {
+    return { required: true };
+  }
+  return null;
+}
 
 @Component({
   selector: 'app-stock-create',
@@ -47,14 +61,14 @@ export class StockCreateComponent {
   protected readonly currencyOptions = ['USD', 'THB', 'EUR'];
 
   protected readonly form = this.fb.group({
-    ticker: ['', [Validators.required, Validators.maxLength(15)]],
-    name: ['', [Validators.required, Validators.maxLength(100)]],
-    yf_ticker: ['', [Validators.required, Validators.maxLength(20)]],
-    country: ['USA', [Validators.required]],
-    currency: ['USD', [Validators.required]],
-    exchange: ['NASDAQ'],
-    sector: [''],
-    industry: [''],
+    ticker: ['', [Validators.required, nonBlankValidator, Validators.maxLength(10)]],
+    name: ['', [Validators.required, nonBlankValidator, Validators.maxLength(255)]],
+    yf_ticker: ['', [Validators.required, nonBlankValidator, Validators.maxLength(20)]],
+    country: ['USA', [Validators.required, nonBlankValidator, Validators.maxLength(20)]],
+    currency: ['USD', [Validators.required, nonBlankValidator, Validators.maxLength(10)]],
+    exchange: ['NASDAQ', [Validators.maxLength(50)]],
+    sector: ['', [Validators.maxLength(100)]],
+    industry: ['', [Validators.maxLength(100)]],
   });
 
   onTickerInput(): void {

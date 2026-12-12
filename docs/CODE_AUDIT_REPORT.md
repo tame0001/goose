@@ -16,10 +16,10 @@
 | Priority | Severity | Count | Summary |
 | :--- | :--- | :---: | :--- |
 | **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
-| **P1** | High | 2 open (5 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
+| **P1** | High | 1 open (6 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
 | **P2** | Medium | 7 | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **13 open (9 fixed)** | |
+| **Total** | | **12 open (10 fixed)** | |
 
 ---
 
@@ -36,7 +36,7 @@
 | ~~[BUG-07](#bug-07)~~ ✅ | **P1** | Analytics / CRUD | Return changes use raw `close` instead of `adj_close` — *Fixed in `crud/stock.py`* | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L28-L63) |
 | ~~[BUG-08](#bug-08)~~ ✅ | **P1** | Sync Service | `has_updates` falsely reports `"updated"` on empty data — *Fixed in `stock_sync.py`* | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L105-L404) |
 | ~~[BUG-09](#bug-09)~~ ✅ | **P1** | CRUD Lookup | `get_stock_by_symbol` is non-deterministic across markets — *Fixed in `crud/stock.py` & `stocks.py`* | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L9-L36) |
-| [BUG-10](#bug-10) | **P1** | Web / API Contract | Trailing-slash 307 redirect, `Decimal` vs `number`, validation mismatch | [stock.service.ts](file:///home/tam/github/goose/web/src/app/core/services/stock.service.ts#L11) |
+| ~~[BUG-10](#bug-10)~~ ✅ | **P1** | Web / API Contract | Trailing-slash 307 redirect, `Decimal` vs `number`, validation mismatch — *Fixed across `stocks.py`, `shared`, `web`* | [stock.py](file:///home/tam/github/goose/shared/shared/schemas/stock.py#L21-L45) |
 | [BUG-11](#bug-11) | **P1** | API Endpoints | `add_stock` commits before sync, swallows sync errors & races | [stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L126-L192) |
 | [BUG-12](#bug-12) | **P2** | Testing | Broken Angular unit test & zero backend/shared tests | [app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L4-L23) |
 | [BUG-13](#bug-13) | **P2** | Security | Permissive CORS `allow_origins=["*"]` with credentials | [main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L32) |
@@ -96,18 +96,9 @@
 * **Files**: [backend/app/crud/stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L9-L36), [backend/app/api/endpoints/stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L28-L35)
 * **Resolution (2026-12-11)**: `get_stock_by_symbol` now queries exact `Stock.yf_ticker` first, falls back to unique `Stock.ticker`, and raises `AmbiguousSymbolError` (mapped to HTTP `409 Conflict` via `_get_stock_or_404`) when multiple markets match. Verified with `ruff check`, `ruff format --check`, `pyright`, and `TestClient`.
 
-#### <a id="bug-10"></a>BUG-10: Frontend–Backend Contract, Trailing Slash & Validation Mismatches
-* **Files**:
-  * [web/src/app/core/services/stock.service.ts](file:///home/tam/github/goose/web/src/app/core/services/stock.service.ts#L11)
-  * [web/src/app/core/models/stock.model.ts](file:///home/tam/github/goose/web/src/app/core/models/stock.model.ts#L13-L27)
-  * [web/src/app/features/stocks/stock-create/stock-create.component.ts](file:///home/tam/github/goose/web/src/app/features/stocks/stock-create/stock-create.component.ts#L49-L58)
-  * [shared/shared/schemas/stock.py](file:///home/tam/github/goose/shared/shared/schemas/stock.py#L9-L22)
-* **Root Cause**:
-  1. `StockService.apiUrl` has no trailing slash (`.../stocks`), whereas FastAPI defines `@router.get("/")` and `@router.post("/")` ([stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L20)), causing `307 Temporary Redirect` on every `GET`/`POST` (which can break CORS preflight or strip bodies on some clients).
-  2. `StockResponse.latest_price` in TypeScript is typed `number | null`, while Pydantic v2 serializes `Decimal` as a `string` (e.g. `"235.50"`); `change` and `earning` fields from `shared/shared/schemas/stock.py` are also omitted from `stock.model.ts`.
-  3. Form limits mismatch DB constraints (`ticker`: Angular `maxLength(15)` vs DB `max_length=10`; `name`: Angular `maxLength(100)` vs DB `max_length=255`).
-  4. `StockCreateRequest` in `shared/shared/schemas/stock.py` has no `min_length` or whitespace validation—submitting `"   "` passes `Validators.required` in Angular and `str` in Pydantic, saving an empty string `""` after `.strip()` in `add_stock`.
-* **Recommended Fix**: Use `@router.get("")` / `@router.post("")` in FastAPI; align TS interfaces (`latest_price?: string | null`, add `change` & `earning`); add Pydantic `field_validator` / `min_length=1` / `max_length` constraints in `StockBaseSchema`; match Angular validators to schema constraints and reject whitespace-only inputs.
+#### <a id="bug-10"></a>~~BUG-10: Frontend–Backend Contract, Trailing Slash & Validation Mismatches~~ — ✅ Done
+* **Files**: [backend/app/api/endpoints/stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L35-L133), [shared/shared/schemas/stock.py](file:///home/tam/github/goose/shared/shared/schemas/stock.py#L21-L45), [web/src/app/core/models/stock.model.ts](file:///home/tam/github/goose/web/src/app/core/models/stock.model.ts#L1-L39), [web/src/app/features/stocks/stock-create/stock-create.component.ts](file:///home/tam/github/goose/web/src/app/features/stocks/stock-create/stock-create.component.ts#L15-L70)
+* **Resolution (2026-12-12)**: Updated FastAPI collection routes to `@router.get("")`/`@router.post("")`, added DB-aligned length bounds and whitespace stripping/normalization validators on `StockCreateRequest`, typed `latest_price` as `string | null` and added `change`/`earning` in `stock.model.ts`, and aligned Angular validators (`nonBlankValidator` + matching `maxLength`). Verified backend with `ruff check`, `ruff format --check`, `pyright`, and `TestClient(follow_redirects=False)` (`web/` CLI checks await `npm --prefix web install`).
 
 #### <a id="bug-11"></a>BUG-11: `add_stock` Commits Before Sync, Swallows Sync Errors & Lacks Race Handling
 * **File**: [backend/app/api/endpoints/stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L126-L192)
@@ -202,4 +193,4 @@ To keep changes small and safe per `AGENTS.md`:
 2. **Batch B — Stock Sync & API Correctness**:
    - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅, ~~`BUG-09`~~ ✅; fix savepoints/commit ordering (`BUG-17`), `add_stock` error/race handling (`BUG-11`), and `market.py` close boundary (`BUG-16`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:
-   - Fix trailing slashes, TS `Decimal` types & Pydantic/Angular validation parity (`BUG-10`), `get_all_stocks` N+1 + fallback (`BUG-14`), broken `app.spec.ts` + add `pytest` suite (`BUG-12`), SSR/API URL config (`BUG-15`), `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).
+   - ~~`BUG-10`~~ ✅; fix `get_all_stocks` N+1 + fallback (`BUG-14`), broken `app.spec.ts` + add `pytest` suite (`BUG-12`), SSR/API URL config (`BUG-15`), `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).

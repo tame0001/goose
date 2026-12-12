@@ -32,7 +32,7 @@ def _get_stock_or_404(db: Session, symbol: str) -> Stock:
     return stock
 
 
-@router.get("/", response_model=list[StockResponse])
+@router.get("", response_model=list[StockResponse])
 def read_stocks(db: Session = Depends(get_db)):
     """Retrieve all stocks with latest cached price and performance changes."""
     return get_all_stocks(db)
@@ -130,7 +130,7 @@ def read_stock_dividends(yf_ticker: str, db: Session = Depends(get_db)):
     return list(db.exec(query).all())
 
 
-@router.post("/", response_model=StockResponse, status_code=201)
+@router.post("", response_model=StockResponse, status_code=201)
 def add_stock(stock_in: StockCreateRequest, db: Session = Depends(get_db)):
     """Add a new stock to the database and backfill 1 year of daily historical data."""
     clean_ticker = stock_in.ticker.strip().upper()

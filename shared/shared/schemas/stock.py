@@ -1,7 +1,7 @@
 import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from shared.schemas.price import StockChangeResponse, StockEarningResponse
 
@@ -19,7 +19,31 @@ class StockBaseSchema(BaseModel):
 
 
 class StockCreateRequest(StockBaseSchema):
-    pass
+    ticker: str = Field(min_length=1, max_length=10)
+    name: str = Field(min_length=1, max_length=255)
+    yf_ticker: str = Field(min_length=1, max_length=20)
+    country: str = Field(default="USA", min_length=1, max_length=20)
+    exchange: str | None = Field(default=None, max_length=50)
+    currency: str = Field(default="USD", min_length=1, max_length=10)
+    sector: str | None = Field(default=None, max_length=100)
+    industry: str | None = Field(default=None, max_length=100)
+
+    @field_validator(
+        "ticker", "name", "yf_ticker", "country", "currency", mode="before"
+    )
+    @classmethod
+    def _strip_required_str(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("exchange", "sector", "industry", mode="before")
+    @classmethod
+    def _strip_optional_str(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
 
 
 class StockResponse(StockBaseSchema):

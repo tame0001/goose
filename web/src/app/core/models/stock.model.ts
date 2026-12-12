@@ -1,3 +1,15 @@
+export interface StockChangeResponse {
+  week?: number | null;
+  month?: number | null;
+  quarter?: number | null;
+  year?: number | null;
+}
+
+export interface StockEarningResponse {
+  eps_ttm?: number | null;
+  eps_forecast?: number | null;
+}
+
 export interface StockCreateRequest {
   ticker: string;
   name: string;
@@ -21,7 +33,9 @@ export interface StockResponse {
   sector?: string | null;
   industry?: string | null;
   is_active: boolean;
-  latest_price?: number | null;
+  latest_price?: string | null;
   latest_price_update_at?: string | null;
   created_at?: string | null;
+  change?: StockChangeResponse | null;
+  earning?: StockEarningResponse | null;
 }

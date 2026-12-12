@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Backend (`backend/`):** Switched `get_close_price_on_date` and fallback latest-price lookups to `adj_close` for split/dividend-adjusted return calculations (`BUG-07`).
 - **Backend (`backend/`):** Tracked explicit `quote_updated` flag in `_save_ticker_history` so empty sync responses report `skipped` instead of `updated` (`BUG-08`).
 - **Backend (`backend/`):** Made `get_stock_by_symbol` deterministic (`yf_ticker` first, then unique local `ticker`) and returned `409 Conflict` on ambiguous local tickers (`BUG-09`).
+- **Full Stack (`backend/`, `shared/`, `web/`):** Removed `/api/v1/stocks` trailing-slash `307` redirects, aligned `StockResponse` TypeScript types (`latest_price` as `string`, added `change`/`earning`), and synchronized length/non-blank validation across Pydantic and Angular (`BUG-10`).
 
 ## [0.1.0] - 2026-12-01
 
