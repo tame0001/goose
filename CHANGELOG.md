@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Full Stack (`backend/`, `shared/`, `web/`):** Removed `/api/v1/stocks` trailing-slash `307` redirects, aligned `StockResponse` TypeScript types (`latest_price` as `string`, added `change`/`earning`), and synchronized length/non-blank validation across Pydantic and Angular (`BUG-10`).
 - **Full Stack (`backend/`, `shared/`, `web/`):** Caught concurrent `IntegrityError` (`409 Conflict`) and surfaced non-blocking `sync_warning` on `StockResponse` and Angular toast notifications in `add_stock` (`BUG-11`).
 - **Testing (`backend/`, `web/`):** Fixed stale Angular `app.spec.ts` assertion and added a 13-test stdlib `unittest` suite under `backend/tests/` (`make test-backend`) covering sync, CRUD, database pragmas, and API endpoints (`BUG-12`).
+- **Security (`backend/`):** Restricted CORS `allow_origins` via configurable `CORS_ORIGINS` setting defaulting to local Angular dev origins (`BUG-13`).
 
 ## [0.1.0] - 2026-12-01
 

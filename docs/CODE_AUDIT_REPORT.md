@@ -17,9 +17,9 @@
 | :--- | :--- | :---: | :--- |
 | **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
 | **P1** | High | 0 open (7 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
-| **P2** | Medium | 6 open (1 fixed) | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
+| **P2** | Medium | 5 open (2 fixed) | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **10 open (12 fixed)** | |
+| **Total** | | **9 open (13 fixed)** | |
 
 ---
 
@@ -39,7 +39,7 @@
 | ~~[BUG-10](#bug-10)~~ ✅ | **P1** | Web / API Contract | Trailing-slash 307 redirect, `Decimal` vs `number`, validation mismatch — *Fixed across `stocks.py`, `shared`, `web`* | [stock.py](file:///home/tam/github/goose/shared/shared/schemas/stock.py#L21-L45) |
 | ~~[BUG-11](#bug-11)~~ ✅ | **P1** | API Endpoints | `add_stock` commits before sync, swallows sync errors & races — *Fixed across `stocks.py`, `shared`, `web`* | [stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L136-L227) |
 | ~~[BUG-12](#bug-12)~~ ✅ | **P2** | Testing | Broken Angular unit test & zero backend/shared tests — *Fixed in `app.spec.ts` & `backend/tests/`* | [app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L1-L26) |
-| [BUG-13](#bug-13) | **P2** | Security | Permissive CORS `allow_origins=["*"]` with credentials | [main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L32) |
+| ~~[BUG-13](#bug-13)~~ ✅ | **P2** | Security | Permissive CORS `allow_origins=["*"]` with credentials — *Fixed in `config.py` & `main.py`* | [main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L33) |
 | [BUG-14](#bug-14) | **P2** | Performance / CRUD | N+1 queries in `get_all_stocks` & discarded `price_current` | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L87-L116) |
 | [BUG-15](#bug-15) | **P2** | Web Config / SSR | Hardcoded `localhost:8000` URL & blanket SSR `Prerender` | [app.routes.server.ts](file:///home/tam/github/goose/web/src/app/app.routes.server.ts#L3-L8) |
 | [BUG-16](#bug-16) | **P2** | Market Hours | Exact `close_time` boundary overlap & missing holiday logic | [market.py](file:///home/tam/github/goose/backend/app/core/market.py#L71-L98) |
@@ -112,11 +112,9 @@
 * **Files**: [web/src/app/app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L1-L26), [backend/tests/](file:///home/tam/github/goose/backend/tests/test_stocks_api.py), [Makefile](file:///home/tam/github/goose/Makefile#L31-L32)
 * **Resolution (2026-12-12)**: Fixed `app.spec.ts` to provide `provideRouter([])` and verify the Goose toolbar/navigation link, and added a 13-test stdlib `unittest` suite under `backend/tests/` (`make test-backend`) covering DB foreign keys, sync pipeline, CRUD logic, and REST endpoints (zero extra dependencies; Vitest execution in `web/` awaits `npm --prefix web install`). Verified with `ruff`, `pyright`, and `python -m unittest discover -s backend/tests -v` (13 passed).
 
-#### <a id="bug-13"></a>BUG-13: Overly Permissive CORS Configuration
-* **File**: [backend/app/main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L32)
-* **Root Cause**: `allow_origins=["*"]` combined with `allow_credentials=True` allows any arbitrary website visited by the user's browser to make requests to `http://127.0.0.1:8000` (and is also non-standard per CORS spec when credentials are enabled).
-* **Impact**: Security exposure once personal financial ledger and cash flow data are stored in Goose.
-* **Recommended Fix**: Restrict `allow_origins` via `settings.CORS_ORIGINS` (defaulting to `["http://localhost:4200", "http://127.0.0.1:4200"]`).
+#### <a id="bug-13"></a>~~BUG-13: Overly Permissive CORS Configuration~~ — ✅ Done
+* **Files**: [backend/app/core/config.py](file:///home/tam/github/goose/backend/app/core/config.py#L8-L24), [backend/app/main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L33)
+* **Resolution (2026-12-12)**: Added `CORS_ORIGINS` setting (defaulting to `["http://localhost:4200", "http://127.0.0.1:4200"]`, overridable via env var) and wired it into `CORSMiddleware`. Verified with `ruff`, `pyright`, and `test_cors_allows_local_frontend_and_blocks_untrusted_origin`.
 
 #### <a id="bug-14"></a>BUG-14: N+1 Queries in `get_all_stocks` & Discarded `price_current` Fallback
 * **Files**: [backend/app/crud/stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L87-L116), [backend/app/api/endpoints/stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L64-L80)
@@ -182,8 +180,7 @@
 To keep changes small and safe per `AGENTS.md`:
 
 1. **Batch A — Database, Security & Data Hygiene Blockers**:
-   - ~~`BUG-01`~~ ✅ (Done: Alembic revision `70e474035c46`), ~~`BUG-05`~~ ✅ (`PRAGMA foreign_keys=ON`); developer still needs to fix `BUG-19` (`UTP.BK` currency -> `THB`).
-   - Tighten CORS (`BUG-13`).
+   - ~~`BUG-01`~~ ✅ (Done: Alembic revision `70e474035c46`), ~~`BUG-05`~~ ✅ (`PRAGMA foreign_keys=ON`), ~~`BUG-13`~~ ✅ (`CORS_ORIGINS`); developer still needs to fix `BUG-19` (`UTP.BK` currency -> `THB`).
 2. **Batch B — Stock Sync & API Correctness**:
    - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅, ~~`BUG-09`~~ ✅, ~~`BUG-11`~~ ✅; fix savepoints/commit ordering (`BUG-17`) and `market.py` close boundary (`BUG-16`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:

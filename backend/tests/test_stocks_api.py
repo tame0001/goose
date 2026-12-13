@@ -134,3 +134,17 @@ class TestStocksApi(unittest.TestCase):
 
                 r_missing = client.get("/api/v1/stocks/MISSING")
                 self.assertEqual(r_missing.status_code, 404)
+
+    def test_cors_allows_local_frontend_and_blocks_untrusted_origin(self) -> None:
+        """Configured local Angular origins receive CORS headers; others do not."""
+        with test_session() as session, test_client(session) as client:
+            allowed = client.get("/", headers={"Origin": "http://localhost:4200"})
+            self.assertEqual(allowed.status_code, 200)
+            self.assertEqual(
+                allowed.headers.get("access-control-allow-origin"),
+                "http://localhost:4200",
+            )
+
+            blocked = client.get("/", headers={"Origin": "https://evil.example"})
+            self.assertEqual(blocked.status_code, 200)
+            self.assertNotIn("access-control-allow-origin", blocked.headers)

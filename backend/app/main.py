@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.api import api_router
+from app.core.config import settings
 
 
 def _get_app_version() -> str:
@@ -22,10 +23,10 @@ app = FastAPI(
     version=_get_app_version(),
 )
 
-# Enable CORS for frontend clients (Angular / local dev)
+# Enable CORS for configured frontend client origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
