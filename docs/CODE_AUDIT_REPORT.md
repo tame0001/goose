@@ -17,9 +17,9 @@
 | :--- | :--- | :---: | :--- |
 | **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
 | **P1** | High | 0 open (7 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
-| **P2** | Medium | 4 open (3 fixed) | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
+| **P2** | Medium | 3 open (4 fixed) | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **8 open (14 fixed)** | |
+| **Total** | | **7 open (15 fixed)** | |
 
 ---
 
@@ -41,7 +41,7 @@
 | ~~[BUG-12](#bug-12)~~ ✅ | **P2** | Testing | Broken Angular unit test & zero backend/shared tests — *Fixed in `app.spec.ts` & `backend/tests/`* | [app.spec.ts](file:///home/tam/github/goose/web/src/app/app.spec.ts#L1-L26) |
 | ~~[BUG-13](#bug-13)~~ ✅ | **P2** | Security | Permissive CORS `allow_origins=["*"]` with credentials — *Fixed in `config.py` & `main.py`* | [main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L33) |
 | ~~[BUG-14](#bug-14)~~ ✅ | **P2** | Performance / CRUD | N+1 queries in `get_all_stocks` & discarded `price_current` — *Fixed in `crud/stock.py` & `stocks.py`* | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L62-L198) |
-| [BUG-15](#bug-15) | **P2** | Web Config / SSR | Hardcoded `localhost:8000` URL & blanket SSR `Prerender` | [app.routes.server.ts](file:///home/tam/github/goose/web/src/app/app.routes.server.ts#L3-L8) |
+| ~~[BUG-15](#bug-15)~~ ✅ | **P2** | Web Config / SSR | Hardcoded `localhost:8000` URL & blanket SSR `Prerender` — *Fixed in `web/`* | [stock.service.ts](file:///home/tam/github/goose/web/src/app/core/services/stock.service.ts#L1-L14) |
 | [BUG-16](#bug-16) | **P2** | Market Hours | Exact `close_time` boundary overlap & missing holiday logic | [market.py](file:///home/tam/github/goose/backend/app/core/market.py#L71-L98) |
 | [BUG-17](#bug-17) | **P2** | Sync Transactions | No per-ticker savepoint; queries before `session.commit()` | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L330-L354) |
 | [BUG-18](#bug-18) | **P2** | Web UI / Routing | Missing `maxlength` error messages & eager route import | [stock-create.component.html](file:///home/tam/github/goose/web/src/app/features/stocks/stock-create/stock-create.component.html#L32-L63) |
@@ -120,11 +120,9 @@
 * **Files**: [backend/app/crud/stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L62-L198), [backend/app/api/endpoints/stocks.py](file:///home/tam/github/goose/backend/app/api/endpoints/stocks.py#L72-L191)
 * **Resolution (2026-12-13)**: Refactored `get_all_stocks` to batch-load `StockPrice` history in 1 query (2 queries total), unified `build_stock_response` / `get_stock_response` across all endpoints, and returned fallback `StockPrice.adj_close` as `latest_price` when `Stock.latest_price` is `None`. Verified with `ruff`, `pyright`, and 16 passing `unittest` tests (including SQL query count verification).
 
-#### <a id="bug-15"></a>BUG-15: Hardcoded `localhost:8000` API URL & Blanket SSR Prerendering
-* **Files**: [web/src/app/core/services/stock.service.ts](file:///home/tam/github/goose/web/src/app/core/services/stock.service.ts#L11), [web/src/app/app.routes.server.ts](file:///home/tam/github/goose/web/src/app/app.routes.server.ts#L3-L8)
-* **Root Cause**: `StockService` hardcodes `'http://localhost:8000/api/v1/stocks'` instead of using environment config or relative `/api/v1` proxy paths; `app.routes.server.ts` applies `RenderMode.Prerender` to `'**'`.
-* **Impact**: Breaks deployments on non-localhost hosts/ports and causes SSR prerender builds to fail or render empty states once data-fetching dashboard views are added.
-* **Recommended Fix**: Configure Angular `environments/` or Angular dev proxy (`/api/v1` -> `http://127.0.0.1:8000`), and switch dynamic data routes to `RenderMode.Client`.
+#### <a id="bug-15"></a>~~BUG-15: Hardcoded `localhost:8000` API URL & Blanket SSR Prerendering~~ — ✅ Done
+* **Files**: [api-base-url.token.ts](file:///home/tam/github/goose/web/src/app/core/tokens/api-base-url.token.ts), [stock.service.ts](file:///home/tam/github/goose/web/src/app/core/services/stock.service.ts#L1-L14), [proxy.conf.json](file:///home/tam/github/goose/web/proxy.conf.json), [angular.json](file:///home/tam/github/goose/web/angular.json#L70-L75), [app.routes.server.ts](file:///home/tam/github/goose/web/src/app/app.routes.server.ts#L3-L8)
+* **Resolution (2026-12-14)**: Added `API_BASE_URL` injection token defaulting to `'/api/v1'`, wired `StockService` to use it, added `proxy.conf.json` for `ng serve`, and switched `'**'` in `app.routes.server.ts` to `RenderMode.Client`. Validated JSON config files (`make check-web` / `ng build` await `npm --prefix web install`).
 
 #### <a id="bug-16"></a>BUG-16: Exact `close_time` Boundary Overlap & Missing Market Holiday Awareness
 * **File**: [backend/app/core/market.py](file:///home/tam/github/goose/backend/app/core/market.py#L60-L98)
@@ -182,4 +180,4 @@ To keep changes small and safe per `AGENTS.md`:
 2. **Batch B — Stock Sync & API Correctness**:
    - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅, ~~`BUG-09`~~ ✅, ~~`BUG-11`~~ ✅; fix savepoints/commit ordering (`BUG-17`) and `market.py` close boundary (`BUG-16`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:
-   - ~~`BUG-10`~~ ✅, ~~`BUG-12`~~ ✅, ~~`BUG-14`~~ ✅; fix SSR/API URL config (`BUG-15`), `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).
+   - ~~`BUG-10`~~ ✅, ~~`BUG-12`~~ ✅, ~~`BUG-14`~~ ✅, ~~`BUG-15`~~ ✅; fix `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).

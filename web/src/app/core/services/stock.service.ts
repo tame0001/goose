@@ -2,13 +2,15 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { StockCreateRequest, StockResponse } from '../models/stock.model';
+import { API_BASE_URL } from '../tokens/api-base-url.token';
 
 @Injectable({
   providedIn: 'root',
 })
 export class StockService {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = 'http://localhost:8000/api/v1/stocks';
+  private readonly apiBaseUrl = inject(API_BASE_URL);
+  private readonly apiUrl = `${this.apiBaseUrl}/stocks`;
 
   createStock(data: StockCreateRequest): Observable<StockResponse> {
     return this.http.post<StockResponse>(this.apiUrl, data);
