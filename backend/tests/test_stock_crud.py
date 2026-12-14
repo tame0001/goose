@@ -3,9 +3,12 @@ from decimal import Decimal
 import unittest
 from unittest.mock import patch
 
+from sqlalchemy import event
+
 from app.crud.stock import (
     AmbiguousSymbolError,
     calculate_stock_changes,
+    get_all_stocks,
     get_close_price_on_date,
     get_stock_by_symbol,
 )
@@ -137,3 +140,81 @@ class TestStockCrud(unittest.TestCase):
             with self.assertRaises(AmbiguousSymbolError) as ctx:
                 get_stock_by_symbol(session, "xyz")
             self.assertEqual(ctx.exception.yf_tickers, ["XYZ.BK", "XYZ.L"])
+
+    def test_get_all_stocks_avoids_n_plus_1_and_uses_price_fallback(self) -> None:
+        """get_all_stocks runs 2 queries total and populates fallback latest_price."""
+        with test_session() as session:
+            stocks = [
+                Stock(
+                    ticker=f"T{i}",
+                    name=f"Ticker {i}",
+                    yf_ticker=f"T{i}",
+                    country="USA",
+                    exchange="NASDAQ",
+                    currency="USD",
+                    latest_price=None if i == 0 else Decimal(f"{100 + i}.00"),
+                )
+                for i in range(5)
+            ]
+            session.add_all(stocks)
+            session.commit()
+            for s in stocks:
+                session.refresh(s)
+                assert s.id is not None
+                session.add(
+                    StockPrice(
+                        stock_id=s.id,
+                        date=datetime.date(2026, 12, 3),
+                        open=Decimal("90.00"),
+                        high=Decimal("90.00"),
+                        low=Decimal("90.00"),
+                        close=Decimal("90.00"),
+                        adj_close=Decimal("90.00"),
+                        volume=100,
+                    )
+                )
+                session.add(
+                    StockPrice(
+                        stock_id=s.id,
+                        date=datetime.date(2026, 12, 10),
+                        open=Decimal("99.00"),
+                        high=Decimal("99.00"),
+                        low=Decimal("99.00"),
+                        close=Decimal("99.00"),
+                        adj_close=Decimal("99.00"),
+                        volume=100,
+                    )
+                )
+            session.commit()
+
+            class _FakeDateTime(datetime.datetime):
+                @classmethod
+                def now(cls, tz: datetime.tzinfo | None = None) -> datetime.datetime:
+                    fixed = datetime.datetime(
+                        2026, 12, 10, 18, 0, tzinfo=datetime.timezone.utc
+                    )
+                    return fixed.astimezone(tz) if tz else fixed
+
+            query_count = 0
+
+            def _count_queries(*_args: object) -> None:
+                nonlocal query_count
+                query_count += 1
+
+            bind = session.get_bind()
+            event.listen(bind, "before_cursor_execute", _count_queries)
+            try:
+                with patch("app.core.market.datetime.datetime", _FakeDateTime):
+                    results = get_all_stocks(session)
+            finally:
+                event.remove(bind, "before_cursor_execute", _count_queries)
+
+            self.assertEqual(query_count, 2)
+            self.assertEqual(len(results), 5)
+            by_ticker = {r.yf_ticker: r for r in results}
+            self.assertEqual(by_ticker["T0"].latest_price, Decimal("99.00"))
+            assert (
+                by_ticker["T0"].change is not None
+                and by_ticker["T0"].change.week is not None
+            )
+            self.assertAlmostEqual(by_ticker["T0"].change.week, 10.0)

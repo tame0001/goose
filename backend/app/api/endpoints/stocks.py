@@ -7,9 +7,9 @@ from sqlmodel import Session, desc, select
 from app.core.database import get_db
 from app.crud.stock import (
     AmbiguousSymbolError,
-    calculate_stock_changes,
     get_all_stocks,
     get_stock_by_symbol,
+    get_stock_response,
 )
 from app.services.stock_sync import sync_all_active_stocks, sync_stock_data
 from models import Stock, StockDividend, StockPrice
@@ -73,25 +73,7 @@ def sync_stocks(
 def read_stock(yf_ticker: str, db: Session = Depends(get_db)):
     """Retrieve a single stock by yf_ticker (or local ticker)."""
     stock = _get_stock_or_404(db, yf_ticker)
-
-    assert stock.id is not None
-    price_current, changes = calculate_stock_changes(db, stock)
-    return StockResponse(
-        id=stock.id,
-        ticker=stock.ticker,
-        name=stock.name,
-        yf_ticker=stock.yf_ticker,
-        country=getattr(stock, "country", "USA"),
-        exchange=getattr(stock, "exchange", None),
-        currency=getattr(stock, "currency", "USD"),
-        sector=getattr(stock, "sector", None),
-        industry=getattr(stock, "industry", None),
-        is_active=getattr(stock, "is_active", True),
-        created_at=getattr(stock, "created_at", None),
-        latest_price=getattr(stock, "latest_price", None),
-        latest_price_update_at=getattr(stock, "latest_price_update_at", None),
-        change=changes,
-    )
+    return get_stock_response(db, stock)
 
 
 @router.get("/{yf_ticker}/prices", response_model=list[StockPriceResponse])
@@ -204,23 +186,4 @@ def add_stock(stock_in: StockCreateRequest, db: Session = Depends(get_db)):
             sync_warning,
         )
 
-    assert stock.id is not None
-    price_current, changes = calculate_stock_changes(db, stock)
-
-    return StockResponse(
-        id=stock.id,
-        ticker=stock.ticker,
-        name=stock.name,
-        yf_ticker=stock.yf_ticker,
-        country=stock.country,
-        exchange=stock.exchange,
-        currency=stock.currency,
-        sector=stock.sector,
-        industry=stock.industry,
-        is_active=stock.is_active,
-        created_at=stock.created_at,
-        latest_price=stock.latest_price,
-        latest_price_update_at=stock.latest_price_update_at,
-        change=changes,
-        sync_warning=sync_warning,
-    )
+    return get_stock_response(db, stock, sync_warning=sync_warning)

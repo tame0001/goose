@@ -1,3 +1,4 @@
+import datetime
 from decimal import Decimal
 import unittest
 from unittest.mock import patch
@@ -5,7 +6,7 @@ from unittest.mock import patch
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from models import Stock
+from models import Stock, StockPrice
 from shared.schemas.sync import StockSyncResult
 from tests.helpers import test_client, test_session
 
@@ -148,3 +149,39 @@ class TestStocksApi(unittest.TestCase):
             blocked = client.get("/", headers={"Origin": "https://evil.example"})
             self.assertEqual(blocked.status_code, 200)
             self.assertNotIn("access-control-allow-origin", blocked.headers)
+
+    def test_get_single_stock_uses_latest_price_fallback(self) -> None:
+        """GET /api/v1/stocks/{symbol} returns StockPrice fallback when latest_price is None."""
+        with test_session() as session:
+            stock = Stock(
+                ticker="NVDA",
+                name="NVIDIA",
+                yf_ticker="NVDA",
+                country="USA",
+                exchange="NASDAQ",
+                currency="USD",
+                latest_price=None,
+            )
+            session.add(stock)
+            session.commit()
+            session.refresh(stock)
+            assert stock.id is not None
+
+            session.add(
+                StockPrice(
+                    stock_id=stock.id,
+                    date=datetime.date(2026, 12, 10),
+                    open=Decimal("108.00"),
+                    high=Decimal("111.00"),
+                    low=Decimal("107.00"),
+                    close=Decimal("110.00"),
+                    adj_close=Decimal("110.00"),
+                    volume=1000,
+                )
+            )
+            session.commit()
+
+            with test_client(session) as client:
+                resp = client.get("/api/v1/stocks/NVDA")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json()["latest_price"], "110.00")
