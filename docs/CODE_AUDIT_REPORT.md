@@ -17,9 +17,9 @@
 | :--- | :--- | :---: | :--- |
 | **P0** | Critical | 0 open (4 fixed) | Data-integrity blockers, schema drift, and unhandled runtime crashes during stock sync |
 | **P1** | High | 0 open (7 fixed) | Enforced-FK gap, timezone/adj-close calculation bugs, and frontend–backend contract mismatches |
-| **P2** | Medium | 3 open (4 fixed) | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
+| **P2** | Medium | 2 open (5 fixed) | Broken test suite, permissive CORS, N+1 queries, SSR/URL config, and sync edge cases |
 | **P3** | Low | 4 | Existing DB data anomaly, legacy directory clutter, model precision parity, and layering |
-| **Total** | | **7 open (15 fixed)** | |
+| **Total** | | **6 open (16 fixed)** | |
 
 ---
 
@@ -42,7 +42,7 @@
 | ~~[BUG-13](#bug-13)~~ ✅ | **P2** | Security | Permissive CORS `allow_origins=["*"]` with credentials — *Fixed in `config.py` & `main.py`* | [main.py](file:///home/tam/github/goose/backend/app/main.py#L26-L33) |
 | ~~[BUG-14](#bug-14)~~ ✅ | **P2** | Performance / CRUD | N+1 queries in `get_all_stocks` & discarded `price_current` — *Fixed in `crud/stock.py` & `stocks.py`* | [stock.py](file:///home/tam/github/goose/backend/app/crud/stock.py#L62-L198) |
 | ~~[BUG-15](#bug-15)~~ ✅ | **P2** | Web Config / SSR | Hardcoded `localhost:8000` URL & blanket SSR `Prerender` — *Fixed in `web/`* | [stock.service.ts](file:///home/tam/github/goose/web/src/app/core/services/stock.service.ts#L1-L14) |
-| [BUG-16](#bug-16) | **P2** | Market Hours | Exact `close_time` boundary overlap & missing holiday logic | [market.py](file:///home/tam/github/goose/backend/app/core/market.py#L71-L98) |
+| ~~[BUG-16](#bug-16)~~ ✅ | **P2** | Market Hours | Exact `close_time` boundary overlap & missing holiday logic — *Fixed in `market.py`* | [market.py](file:///home/tam/github/goose/backend/app/core/market.py#L60-L98) |
 | [BUG-17](#bug-17) | **P2** | Sync Transactions | No per-ticker savepoint; queries before `session.commit()` | [stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L330-L354) |
 | [BUG-18](#bug-18) | **P2** | Web UI / Routing | Missing `maxlength` error messages & eager route import | [stock-create.component.html](file:///home/tam/github/goose/web/src/app/features/stocks/stock-create/stock-create.component.html#L32-L63) |
 | [BUG-19](#bug-19) | **P3** | Database Data | Existing DB row `UTP.BK` (`THAILAND`) has `currency='USD'` | [db.sql](file:///home/tam/github/goose/backend/db.sql) |
@@ -124,11 +124,9 @@
 * **Files**: [api-base-url.token.ts](file:///home/tam/github/goose/web/src/app/core/tokens/api-base-url.token.ts), [stock.service.ts](file:///home/tam/github/goose/web/src/app/core/services/stock.service.ts#L1-L14), [proxy.conf.json](file:///home/tam/github/goose/web/proxy.conf.json), [angular.json](file:///home/tam/github/goose/web/angular.json#L70-L75), [app.routes.server.ts](file:///home/tam/github/goose/web/src/app/app.routes.server.ts#L3-L8)
 * **Resolution (2026-12-14)**: Added `API_BASE_URL` injection token defaulting to `'/api/v1'`, wired `StockService` to use it, added `proxy.conf.json` for `ng serve`, and switched `'**'` in `app.routes.server.ts` to `RenderMode.Client`. Validated JSON config files (`make check-web` / `ng build` await `npm --prefix web install`).
 
-#### <a id="bug-16"></a>BUG-16: Exact `close_time` Boundary Overlap & Missing Market Holiday Awareness
+#### <a id="bug-16"></a>~~BUG-16: Exact `close_time` Boundary Overlap & Missing Market Holiday Awareness~~ — ✅ Done
 * **File**: [backend/app/core/market.py](file:///home/tam/github/goose/backend/app/core/market.py#L60-L98)
-* **Root Cause**: Both `is_market_open` (`L71`, `open_time <= local_now.time() <= close_time`) and `is_session_settled` (`L98`, `local_now.time() >= schedule.close_time`) are inclusive at `close_time`, so at exactly 16:00:00 both functions return `True`. Furthermore, `MARKET_SCHEDULES` has no holiday awareness (expected per `DATABASE_DESIGN.md` §4.5, though on weekdays that are market holidays `_evaluate_sync_need` will repeatedly classify the prior day or holiday as missing and hit Yahoo Finance).
-* **Impact**: Minor boundary ambiguity at the exact closing second and unnecessary yfinance calls on market holidays.
-* **Recommended Fix**: Use half-open interval `schedule.open_time <= local_now.time() < schedule.close_time` in `is_market_open`, and track a `last_sync_attempted_at` or holiday check if needed to avoid repeated holiday retries.
+* **Resolution (2026-12-14)**: Changed `is_market_open` to use `open_time <= local_now.time() < close_time` so market open and session settled states are mutually exclusive (holiday calendars intentionally omitted per `DATABASE_DESIGN.md` §4.5). Verified with `ruff`, `pyright`, and 3 new tests in `backend/tests/test_market.py`.
 
 #### <a id="bug-17"></a>BUG-17: Missing Per-Ticker Savepoints & Pre-Commit Read in Batch Sync
 * **File**: [backend/app/services/stock_sync.py](file:///home/tam/github/goose/backend/app/services/stock_sync.py#L330-L354)
@@ -178,6 +176,6 @@ To keep changes small and safe per `AGENTS.md`:
 1. **Batch A — Database, Security & Data Hygiene Blockers**:
    - ~~`BUG-01`~~ ✅ (Done: Alembic revision `70e474035c46`), ~~`BUG-05`~~ ✅ (`PRAGMA foreign_keys=ON`), ~~`BUG-13`~~ ✅ (`CORS_ORIGINS`); developer still needs to fix `BUG-19` (`UTP.BK` currency -> `THB`).
 2. **Batch B — Stock Sync & API Correctness**:
-   - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅, ~~`BUG-09`~~ ✅, ~~`BUG-11`~~ ✅; fix savepoints/commit ordering (`BUG-17`) and `market.py` close boundary (`BUG-16`).
+   - ~~`BUG-02`~~ ✅, ~~`BUG-03`~~ ✅, ~~`BUG-04`~~ ✅, ~~`BUG-06`~~ ✅, ~~`BUG-07`~~ ✅, ~~`BUG-08`~~ ✅, ~~`BUG-09`~~ ✅, ~~`BUG-11`~~ ✅, ~~`BUG-16`~~ ✅; fix savepoints/commit ordering (`BUG-17`).
 3. **Batch C — Web Contract, Test Harness & Cleanup**:
    - ~~`BUG-10`~~ ✅, ~~`BUG-12`~~ ✅, ~~`BUG-14`~~ ✅, ~~`BUG-15`~~ ✅; fix `maxlength` errors & lazy routing (`BUG-18`), and hygiene items (`BUG-20`, `BUG-21`, `BUG-22`).

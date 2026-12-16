@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Security (`backend/`):** Restricted CORS `allow_origins` via configurable `CORS_ORIGINS` setting defaulting to local Angular dev origins (`BUG-13`).
 - **Backend (`backend/`):** Eliminated N+1 queries in `get_all_stocks` (now 2 queries total), unified `StockResponse` mapping, and fixed `latest_price` fallback when `Stock.latest_price` is unset (`BUG-14`).
 - **Web (`web/`):** Replaced hardcoded `localhost:8000` API URL with `API_BASE_URL` injection token (`/api/v1`) + dev `proxy.conf.json`, and switched SSR fallback route to `RenderMode.Client` (`BUG-15`).
+- **Backend (`backend/`):** Updated `is_market_open` to a half-open `[open_time, close_time)` check so market open and session settled states never overlap (`BUG-16`).
 
 ## [0.1.0] - 2026-12-01
 

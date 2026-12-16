@@ -68,7 +68,7 @@ def is_market_open(country: str, exchange: str | None = None) -> bool:
     if local_now.weekday() >= 5:
         return False
     schedule = get_schedule(country, exchange)
-    return schedule.open_time <= local_now.time() <= schedule.close_time
+    return schedule.open_time <= local_now.time() < schedule.close_time
 
 
 def is_session_settled(
