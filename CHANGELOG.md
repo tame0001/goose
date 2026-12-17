@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Backend (`backend/`):** Eliminated N+1 queries in `get_all_stocks` (now 2 queries total), unified `StockResponse` mapping, and fixed `latest_price` fallback when `Stock.latest_price` is unset (`BUG-14`).
 - **Web (`web/`):** Replaced hardcoded `localhost:8000` API URL with `API_BASE_URL` injection token (`/api/v1`) + dev `proxy.conf.json`, and switched SSR fallback route to `RenderMode.Client` (`BUG-15`).
 - **Backend (`backend/`):** Updated `is_market_open` to a half-open `[open_time, close_time)` check so market open and session settled states never overlap (`BUG-16`).
+- **Backend (`backend/`):** Added per-ticker SQLite savepoints (`session.begin_nested()`) and error isolation inside `sync_all_active_stocks` (`BUG-17`).
+- **Web (`web/`):** Added `maxlength` validation error messages on `StockCreateComponent` fields and converted `'stock/new'` route to lazy-load via `loadComponent` (`BUG-18`).
+- **Full Stack (`backend/`, `shared/`, `web/`):** Fixed `UTP.BK` currency data anomaly (`THB`), derived stock currency from market/country on the backend with market-compatibility validation (`422`), and removed `currency` from `StockCreateRequest` (`BUG-19`).
+- **Workspace & Web (`web/`, repo root):** Updated `<title>` to `Goose` and removed legacy `budget/`, empty `tui/`, duplicate `backend/uv.lock`, and duplicate `backend/.venv/` (`BUG-20`).
+- **Backend & Web (`backend/`, `web/`, `docs/`):** Added `max_digits=10` to `StockPriceBase` and `StockDividendBase` `Decimal` fields, aligned `volume` docs with SQLite `INTEGER`, and registered `material-symbols-outlined` default icon font in `appConfig` (`BUG-21`).
+- **Backend (`backend/`):** Moved remaining stock/price/dividend queries and persistence into `app/crud/stock.py` and replaced route/CRUD `assert` checks with explicit error guards (`BUG-22`).
 
 ## [0.1.0] - 2026-12-01
 

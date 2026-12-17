@@ -2,7 +2,11 @@ import datetime
 import unittest
 from unittest.mock import patch
 
-from app.core.market import is_market_open, is_session_settled
+from app.core.market import (
+    is_market_open,
+    is_session_settled,
+    resolve_market_currency,
+)
 
 
 def _make_fixed_datetime(utc_dt: datetime.datetime) -> type[datetime.datetime]:
@@ -65,3 +69,22 @@ class TestMarketHours(unittest.TestCase):
             self.assertTrue(
                 is_session_settled("USA", "NASDAQ", datetime.date(2026, 12, 11))
             )
+
+    def test_resolve_market_currency_and_compatibility(self) -> None:
+        """Market currency derives USD/THB cleanly and rejects incompatible combos."""
+        self.assertEqual(resolve_market_currency("USA", "NASDAQ", "AAPL"), "USD")
+        self.assertEqual(resolve_market_currency("USA", None, "MSFT"), "USD")
+        self.assertEqual(resolve_market_currency("THAILAND", "SET", "UTP.BK"), "THB")
+        self.assertEqual(resolve_market_currency("THA", None, "PTT.BK"), "THB")
+        self.assertEqual(resolve_market_currency("OTHER", None, "ACME"), "USD")
+
+        invalid_cases = [
+            ("USA", "NASDAQ", "PTT.BK"),
+            ("USA", "SET", "PTT"),
+            ("THAILAND", "NASDAQ", "PTT.BK"),
+            ("THAILAND", "SET", "PTT"),
+        ]
+        for country, exchange, yf_ticker in invalid_cases:
+            with self.subTest(country=country, exchange=exchange, yf_ticker=yf_ticker):
+                with self.assertRaises(ValueError):
+                    resolve_market_currency(country, exchange, yf_ticker)

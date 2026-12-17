@@ -281,3 +281,93 @@ class TestStockSync(unittest.TestCase):
                 self.assertEqual(res_live.status, "updated")
                 self.assertEqual(res_live.new_price_records, 0)
                 self.assertEqual(stock.latest_price, Decimal("101.50"))
+
+    def test_sync_all_active_stocks_isolates_per_ticker_errors(self) -> None:
+        """A failure on one ticker rolls back only its savepoint, not the batch."""
+        with test_session() as session:
+            s_ok = Stock(
+                ticker="AAPL",
+                name="Apple Inc.",
+                yf_ticker="AAPL",
+                country="USA",
+                exchange="NASDAQ",
+                currency="USD",
+            )
+            s_fail = Stock(
+                ticker="FAIL",
+                name="Fail Corp",
+                yf_ticker="FAIL",
+                country="USA",
+                exchange="NASDAQ",
+                currency="USD",
+            )
+            session.add_all([s_ok, s_fail])
+            session.commit()
+            session.refresh(s_ok)
+            session.refresh(s_fail)
+            assert s_ok.id is not None and s_fail.id is not None
+
+            idx = pd.to_datetime(["2026-12-09"])
+            cols = pd.MultiIndex.from_product(
+                [
+                    ["AAPL", "FAIL"],
+                    ["Open", "High", "Low", "Close", "Adj Close", "Volume"],
+                ]
+            )
+            batch_df = pd.DataFrame(
+                [[100.0, 102.0, 99.0, 101.0, 101.0, 1000.0] * 2],
+                index=idx,
+                columns=cols,
+            )
+
+            real_save = _save_ticker_history
+
+            def _save_with_failure(
+                sess: object, st: Stock, hist: pd.DataFrame
+            ) -> tuple[int, int, bool]:
+                if st.yf_ticker == "FAIL":
+                    assert st.id is not None
+                    session.add(
+                        StockPrice(
+                            stock_id=st.id,
+                            date=datetime.date(2026, 12, 9),
+                            open=Decimal("10.00"),
+                            high=Decimal("10.00"),
+                            low=Decimal("10.00"),
+                            close=Decimal("10.00"),
+                            adj_close=Decimal("10.00"),
+                            volume=10,
+                        )
+                    )
+                    raise RuntimeError("boom")
+                return real_save(session, st, hist)
+
+            fake_dt = _make_fixed_datetime(
+                datetime.datetime(2026, 12, 10, 15, 0, tzinfo=datetime.timezone.utc)
+            )
+            with (
+                patch("app.core.market.datetime.datetime", fake_dt),
+                patch("app.services.stock_sync.yf.download", return_value=batch_df),
+                patch(
+                    "app.services.stock_sync._save_ticker_history",
+                    side_effect=_save_with_failure,
+                ),
+            ):
+                summary = sync_all_active_stocks(session)
+
+            self.assertEqual(summary.updated_count, 1)
+            self.assertEqual(summary.error_count, 1)
+
+            by_ticker = {r.yf_ticker: r for r in summary.results}
+            self.assertEqual(by_ticker["AAPL"].status, "updated")
+            self.assertEqual(by_ticker["FAIL"].status, "error")
+            self.assertIn("boom", by_ticker["FAIL"].reason or "")
+
+            aapl_prices = session.exec(
+                select(StockPrice).where(StockPrice.stock_id == s_ok.id)
+            ).all()
+            fail_prices = session.exec(
+                select(StockPrice).where(StockPrice.stock_id == s_fail.id)
+            ).all()
+            self.assertEqual(len(aapl_prices), 1)
+            self.assertEqual(len(fail_prices), 0)

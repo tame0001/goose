@@ -87,7 +87,7 @@ Daily time-series records of price action and market liquidity.
 | `low` | `NUMERIC(10, 2)` | `NOT NULL` | Session low. |
 | `close` | `NUMERIC(10, 2)` | `NOT NULL` | Raw unadjusted closing price. |
 | `adj_close` | `NUMERIC(10, 2)` | `NOT NULL` | Split- and dividend-adjusted closing price. |
-| `volume` | `BIGINT` | `DEFAULT 0` | Total traded shares in session. |
+| `volume` | `INTEGER` | `DEFAULT 0` | Total traded shares in session (64-bit signed integer in SQLite). |
 
 * **Table Constraints & Indexes**:
   * `UNIQUE (stock_id, date)`: Enforces idempotency; prevents duplicate rows during re-runs of historical backfills.

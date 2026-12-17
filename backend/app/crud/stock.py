@@ -3,7 +3,7 @@ from decimal import Decimal
 from sqlmodel import Session, col, desc, select
 
 from app.core.market import get_market_local_now
-from models import Stock, StockPrice
+from models import Stock, StockDividend, StockPrice
 from shared.schemas.price import StockChangeResponse
 from shared.schemas.stock import StockResponse
 
@@ -21,10 +21,34 @@ class AmbiguousSymbolError(ValueError):
         )
 
 
+def _require_stock_id(stock: Stock) -> int:
+    if stock.id is None:
+        raise ValueError(f"Stock '{stock.yf_ticker}' is missing a persisted ID")
+    return stock.id
+
+
+def get_stock_by_yf_ticker(session: Session, yf_ticker: str) -> Stock | None:
+    """Look up a stock by exact normalized Yahoo Finance ticker."""
+    target = yf_ticker.strip().upper()
+    return session.exec(select(Stock).where(Stock.yf_ticker == target)).first()
+
+
+def get_stock_by_ticker_and_country(
+    session: Session, ticker: str, country: str
+) -> Stock | None:
+    """Look up a stock by normalized local ticker and country."""
+    return session.exec(
+        select(Stock).where(
+            Stock.ticker == ticker.strip().upper(),
+            Stock.country == country.strip().upper(),
+        )
+    ).first()
+
+
 def get_stock_by_symbol(session: Session, symbol: str) -> Stock | None:
     """Look up a stock deterministically by exact yf_ticker first, then unique local ticker."""
     target = symbol.strip().upper()
-    exact_match = session.exec(select(Stock).where(Stock.yf_ticker == target)).first()
+    exact_match = get_stock_by_yf_ticker(session, target)
     if exact_match is not None:
         return exact_match
 
@@ -34,6 +58,40 @@ def get_stock_by_symbol(session: Session, symbol: str) -> Stock | None:
     if len(matches) > 1:
         raise AmbiguousSymbolError(target, [s.yf_ticker for s in matches])
     return None
+
+
+def get_stock_prices(
+    session: Session,
+    stock_id: int,
+    start_date: datetime.date | None = None,
+    end_date: datetime.date | None = None,
+) -> list[StockPrice]:
+    """Retrieve daily historical prices for a stock sorted descending by date."""
+    query = select(StockPrice).where(StockPrice.stock_id == stock_id)
+    if start_date:
+        query = query.where(StockPrice.date >= start_date)
+    if end_date:
+        query = query.where(StockPrice.date <= end_date)
+    query = query.order_by(desc(col(StockPrice.date)))
+    return list(session.exec(query).all())
+
+
+def get_stock_dividends(session: Session, stock_id: int) -> list[StockDividend]:
+    """Retrieve cash dividend payouts for a stock sorted descending by ex_date."""
+    query = (
+        select(StockDividend)
+        .where(StockDividend.stock_id == stock_id)
+        .order_by(desc(col(StockDividend.ex_date)))
+    )
+    return list(session.exec(query).all())
+
+
+def create_stock(session: Session, stock: Stock) -> Stock:
+    """Persist a new Stock entity and return it refreshed from DB."""
+    session.add(stock)
+    session.commit()
+    session.refresh(stock)
+    return stock
 
 
 def get_latest_price_date(session: Session, stock_id: int) -> datetime.date | None:
@@ -111,9 +169,9 @@ def build_stock_response(
     sync_warning: str | None = None,
 ) -> StockResponse:
     """Map a Stock ORM entity and computed metrics into a StockResponse schema."""
-    assert stock.id is not None
+    stock_id = _require_stock_id(stock)
     return StockResponse(
-        id=stock.id,
+        id=stock_id,
         ticker=stock.ticker,
         name=stock.name,
         yf_ticker=stock.yf_ticker,
@@ -136,11 +194,11 @@ def get_stock_response(
     session: Session, stock: Stock, sync_warning: str | None = None
 ) -> StockResponse:
     """Build a single StockResponse using one ordered price-history query."""
-    assert stock.id is not None
+    stock_id = _require_stock_id(stock)
     series_desc = list(
         session.exec(
             select(col(StockPrice.date), col(StockPrice.adj_close))
-            .where(StockPrice.stock_id == stock.id)
+            .where(StockPrice.stock_id == stock_id)
             .order_by(desc(col(StockPrice.date)))
         ).all()
     )
@@ -154,11 +212,11 @@ def calculate_stock_changes(
     session: Session, stock: Stock
 ) -> tuple[float | None, StockChangeResponse]:
     """Calculate the stock price changes over different time periods using local database records."""
-    assert stock.id is not None
+    stock_id = _require_stock_id(stock)
     series_desc = list(
         session.exec(
             select(col(StockPrice.date), col(StockPrice.adj_close))
-            .where(StockPrice.stock_id == stock.id)
+            .where(StockPrice.stock_id == stock_id)
             .order_by(desc(col(StockPrice.date)))
         ).all()
     )
@@ -190,8 +248,8 @@ def get_all_stocks(session: Session) -> list[StockResponse]:
 
     results: list[StockResponse] = []
     for stock in stocks:
-        assert stock.id is not None
-        series_desc = prices_by_stock.get(stock.id, [])
+        stock_id = _require_stock_id(stock)
+        series_desc = prices_by_stock.get(stock_id, [])
         effective_latest, changes = _compute_changes_from_series(stock, series_desc)
         results.append(build_stock_response(stock, effective_latest, changes))
 

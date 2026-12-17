@@ -8,10 +8,17 @@ class MarketSchedule:
         timezone_str: str,
         open_time: datetime.time,
         close_time: datetime.time,
+        currency: str = "USD",
     ):
         self.timezone: ZoneInfo = ZoneInfo(timezone_str)
         self.open_time: datetime.time = open_time
         self.close_time: datetime.time = close_time
+        self.currency: str = currency
+
+
+THAI_COUNTRIES = frozenset({"THAILAND", "THA"})
+THAI_EXCHANGES = frozenset({"SET"})
+US_EXCHANGES = frozenset({"NYSE", "NASDAQ"})
 
 
 # Hardcoded schedules for Thai (SET) and US (NYSE/NASDAQ) markets
@@ -20,26 +27,58 @@ class MarketSchedule:
 MARKET_SCHEDULES: dict[str, MarketSchedule] = {
     # Thailand (SET)
     "THAILAND": MarketSchedule(
-        "Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30)
+        "Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30), currency="THB"
     ),
-    "THA": MarketSchedule("Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30)),
-    "SET": MarketSchedule("Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30)),
+    "THA": MarketSchedule(
+        "Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30), currency="THB"
+    ),
+    "SET": MarketSchedule(
+        "Asia/Bangkok", datetime.time(10, 0), datetime.time(16, 30), currency="THB"
+    ),
     # United States (NYSE, NASDAQ)
     "USA": MarketSchedule(
-        "America/New_York", datetime.time(9, 30), datetime.time(16, 0)
+        "America/New_York", datetime.time(9, 30), datetime.time(16, 0), currency="USD"
     ),
     "US": MarketSchedule(
-        "America/New_York", datetime.time(9, 30), datetime.time(16, 0)
+        "America/New_York", datetime.time(9, 30), datetime.time(16, 0), currency="USD"
     ),
     "NYSE": MarketSchedule(
-        "America/New_York", datetime.time(9, 30), datetime.time(16, 0)
+        "America/New_York", datetime.time(9, 30), datetime.time(16, 0), currency="USD"
     ),
     "NASDAQ": MarketSchedule(
-        "America/New_York", datetime.time(9, 30), datetime.time(16, 0)
+        "America/New_York", datetime.time(9, 30), datetime.time(16, 0), currency="USD"
     ),
 }
 
 DEFAULT_SCHEDULE = MARKET_SCHEDULES["USA"]
+
+
+def resolve_market_currency(
+    country: str, exchange: str | None = None, yf_ticker: str = ""
+) -> str:
+    """Validate market/exchange/yf_ticker compatibility and return the currency."""
+    clean_country = country.strip().upper()
+    clean_exchange = exchange.strip().upper() if exchange and exchange.strip() else None
+    clean_yf = yf_ticker.strip().upper()
+
+    if clean_yf.endswith(".BK") and clean_country not in THAI_COUNTRIES:
+        raise ValueError(
+            f"Yahoo Finance ticker '{clean_yf}' (.BK) requires country 'THAILAND', not '{clean_country}'"
+        )
+    if clean_exchange in THAI_EXCHANGES and clean_country not in THAI_COUNTRIES:
+        raise ValueError(
+            f"Exchange '{clean_exchange}' requires country 'THAILAND', not '{clean_country}'"
+        )
+    if clean_country in THAI_COUNTRIES and clean_exchange in US_EXCHANGES:
+        raise ValueError(
+            f"Country '{clean_country}' is incompatible with US exchange '{clean_exchange}'"
+        )
+    if clean_country in THAI_COUNTRIES and clean_yf and not clean_yf.endswith(".BK"):
+        raise ValueError(
+            f"Stocks in '{clean_country}' must use a '.BK' Yahoo Finance ticker suffix, got '{clean_yf}'"
+        )
+
+    return get_schedule(clean_country, clean_exchange).currency
 
 
 def get_schedule(country: str, exchange: str | None = None) -> MarketSchedule:

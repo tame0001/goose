@@ -47,6 +47,7 @@ export class StockCreateComponent {
   private readonly snackBar = inject(MatSnackBar);
 
   protected readonly isSubmitting = signal(false);
+  protected readonly derivedCurrency = signal('USD');
 
   protected readonly countryOptions = [
     {
@@ -58,14 +59,11 @@ export class StockCreateComponent {
     { label: 'Thailand', value: 'THAILAND', defaultCurrency: 'THB', defaultExchange: 'SET' },
   ];
 
-  protected readonly currencyOptions = ['USD', 'THB', 'EUR'];
-
   protected readonly form = this.fb.group({
     ticker: ['', [Validators.required, nonBlankValidator, Validators.maxLength(10)]],
     name: ['', [Validators.required, nonBlankValidator, Validators.maxLength(255)]],
     yf_ticker: ['', [Validators.required, nonBlankValidator, Validators.maxLength(20)]],
     country: ['USA', [Validators.required, nonBlankValidator, Validators.maxLength(20)]],
-    currency: ['USD', [Validators.required, nonBlankValidator, Validators.maxLength(10)]],
     exchange: ['NASDAQ', [Validators.maxLength(50)]],
     sector: ['', [Validators.maxLength(100)]],
     industry: ['', [Validators.maxLength(100)]],
@@ -96,8 +94,8 @@ export class StockCreateComponent {
   onCountryChange(countryVal: string): void {
     const selected = this.countryOptions.find((c) => c.value === countryVal);
     if (selected) {
+      this.derivedCurrency.set(selected.defaultCurrency);
       this.form.patchValue({
-        currency: selected.defaultCurrency,
         exchange: selected.defaultExchange,
       });
 
@@ -121,7 +119,6 @@ export class StockCreateComponent {
       name: formVal.name!.trim(),
       yf_ticker: formVal.yf_ticker!.trim().toUpperCase(),
       country: formVal.country!.trim().toUpperCase(),
-      currency: formVal.currency!.trim().toUpperCase(),
       exchange: formVal.exchange?.trim().toUpperCase() || null,
       sector: formVal.sector?.trim() || null,
       industry: formVal.industry?.trim() || null,
@@ -156,9 +153,9 @@ export class StockCreateComponent {
   }
 
   onReset(): void {
+    this.derivedCurrency.set('USD');
     this.form.reset({
       country: 'USA',
-      currency: 'USD',
       exchange: 'NASDAQ',
     });
     this.form.markAsPristine();

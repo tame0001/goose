@@ -12,7 +12,6 @@ class StockBaseSchema(BaseModel):
     yf_ticker: str
     country: str = "USA"
     exchange: str | None = None
-    currency: str = "USD"
     sector: str | None = None
     industry: str | None = None
     is_active: bool = True
@@ -24,13 +23,10 @@ class StockCreateRequest(StockBaseSchema):
     yf_ticker: str = Field(min_length=1, max_length=20)
     country: str = Field(default="USA", min_length=1, max_length=20)
     exchange: str | None = Field(default=None, max_length=50)
-    currency: str = Field(default="USD", min_length=1, max_length=10)
     sector: str | None = Field(default=None, max_length=100)
     industry: str | None = Field(default=None, max_length=100)
 
-    @field_validator(
-        "ticker", "name", "yf_ticker", "country", "currency", mode="before"
-    )
+    @field_validator("ticker", "name", "yf_ticker", "country", mode="before")
     @classmethod
     def _strip_required_str(cls, value: object) -> object:
         if isinstance(value, str):
@@ -50,6 +46,7 @@ class StockResponse(StockBaseSchema):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    currency: str = "USD"
     latest_price: Decimal | None = None
     latest_price_update_at: datetime.datetime | None = None
     created_at: datetime.datetime | None = None

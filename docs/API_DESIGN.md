@@ -83,11 +83,12 @@ This document defines the REST API contract for the **Goose** platform. The API 
 
 ### B. Add New Stock
 * **Route**: `POST /api/v1/stocks`
-* **Description**: Adds a new stock to tracking. Validates uniqueness across `yf_ticker` and `(ticker, country)`. Automatically performs a 1-year historical data backfill (daily OHLCV prices + dividend payouts) via Yahoo Finance before returning the populated entity.
+* **Description**: Adds a new stock to tracking. Validates uniqueness across `yf_ticker` and `(ticker, country)`, checks market compatibility across `country`, `exchange`, and `yf_ticker`, derives `currency` automatically (`THB` for Thai/SET stocks, `USD` by default), and performs a 1-year historical data backfill (daily OHLCV prices + dividend payouts) via Yahoo Finance before returning the populated entity.
 * **Status Codes**:
   * `201 Created`: Stock successfully added and history backfilled.
   * `400 Bad Request`: `yf_ticker` or `(ticker, country)` already registered.
-  * `422 Unprocessable Entity`: Validation error on request body.
+  * `409 Conflict`: Concurrent creation conflict.
+  * `422 Unprocessable Entity`: Validation error or incompatible `country` / `exchange` / `yf_ticker` market combination.
 
 **Request Body** (`StockCreateRequest`):
 ```json
@@ -97,7 +98,6 @@ This document defines the REST API contract for the **Goose** platform. The API 
   "yf_ticker": "PTT.BK",
   "country": "THAILAND",
   "exchange": "SET",
-  "currency": "THB",
   "sector": "Energy",
   "industry": "Oil & Gas Integrated",
   "is_active": true

@@ -16,7 +16,6 @@ export interface StockCreateRequest {
   yf_ticker: string;
   country: string;
   exchange?: string | null;
-  currency: string;
   sector?: string | null;
   industry?: string | null;
   is_active?: boolean;

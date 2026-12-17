@@ -31,6 +31,8 @@
             <mat-icon matPrefix class="field-icon">label</mat-icon>
             @if (form.controls.ticker.hasError('required')) {
               <mat-error>Ticker is required</mat-error>
+            } @else if (form.controls.ticker.hasError('maxlength')) {
+              <mat-error>Ticker must be at most 10 characters</mat-error>
             }
           </mat-form-field>
 
@@ -41,6 +43,8 @@
             <mat-icon matPrefix class="field-icon">business</mat-icon>
             @if (form.controls.name.hasError('required')) {
               <mat-error>Company name is required</mat-error>
+            } @else if (form.controls.name.hasError('maxlength')) {
+              <mat-error>Company name must be at most 255 characters</mat-error>
             }
           </mat-form-field>
         </div>
@@ -59,6 +63,8 @@
             <mat-hint>Used to fetch market data (e.g. AAPL for US, PTT.BK for Thailand)</mat-hint>
             @if (form.controls.yf_ticker.hasError('required')) {
               <mat-error>Yahoo Finance ticker is required</mat-error>
+            } @else if (form.controls.yf_ticker.hasError('maxlength')) {
+              <mat-error>Yahoo Finance ticker must be at most 20 characters</mat-error>
             }
           </mat-form-field>
         </div>
@@ -79,14 +85,11 @@
             </mat-select>
           </mat-form-field>
 
-          <!-- Currency -->
+          <!-- Currency (auto-selected by market) -->
           <mat-form-field appearance="outline" class="flex-1">
             <mat-label>Currency</mat-label>
-            <mat-select formControlName="currency">
-              @for (curr of currencyOptions; track curr) {
-                <mat-option [value]="curr">{{ curr }}</mat-option>
-              }
-            </mat-select>
+            <input matInput [value]="derivedCurrency()" readonly />
+            <mat-hint>Auto-selected by market</mat-hint>
           </mat-form-field>
 
           <!-- Exchange -->
@@ -94,6 +97,9 @@
             <mat-label>Exchange</mat-label>
             <input matInput formControlName="exchange" placeholder="e.g. NASDAQ, SET" />
             <mat-hint>Optional</mat-hint>
+            @if (form.controls.exchange.hasError('maxlength')) {
+              <mat-error>Exchange must be at most 50 characters</mat-error>
+            }
           </mat-form-field>
         </div>
 
@@ -103,6 +109,9 @@
             <mat-label>Sector</mat-label>
             <input matInput formControlName="sector" placeholder="e.g. Technology" />
             <mat-hint>Optional</mat-hint>
+            @if (form.controls.sector.hasError('maxlength')) {
+              <mat-error>Sector must be at most 100 characters</mat-error>
+            }
           </mat-form-field>
 
           <!-- Industry -->
@@ -110,6 +119,9 @@
             <mat-label>Industry</mat-label>
             <input matInput formControlName="industry" placeholder="e.g. Consumer Electronics" />
             <mat-hint>Optional</mat-hint>
+            @if (form.controls.industry.hasError('maxlength')) {
+              <mat-error>Industry must be at most 100 characters</mat-error>
+            }
           </mat-form-field>
         </div>
 

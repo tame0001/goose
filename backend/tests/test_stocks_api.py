@@ -6,7 +6,7 @@ from unittest.mock import patch
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from models import Stock, StockPrice
+from models import Stock, StockDividend, StockPrice
 from shared.schemas.sync import StockSyncResult
 from tests.helpers import test_client, test_session
 
@@ -185,3 +185,146 @@ class TestStocksApi(unittest.TestCase):
                 resp = client.get("/api/v1/stocks/NVDA")
                 self.assertEqual(resp.status_code, 200)
                 self.assertEqual(resp.json()["latest_price"], "110.00")
+
+    def test_create_stock_derives_currency_and_rejects_market_mismatch(self) -> None:
+        """POST /api/v1/stocks derives USD/THB by market and rejects mismatches with 422."""
+        with test_session() as session, test_client(session) as client:
+            with patch(
+                "app.api.endpoints.stocks.sync_stock_data",
+                side_effect=[
+                    StockSyncResult(
+                        yf_ticker="PTT.BK", status="updated", new_price_records=5
+                    ),
+                    StockSyncResult(
+                        yf_ticker="ORCL", status="updated", new_price_records=5
+                    ),
+                ],
+            ):
+                r_thai = client.post(
+                    "/api/v1/stocks",
+                    json={
+                        "ticker": "PTT",
+                        "name": "PTT Public Company Limited",
+                        "yf_ticker": "PTT.BK",
+                        "country": "THAILAND",
+                        "exchange": "SET",
+                    },
+                )
+                r_us = client.post(
+                    "/api/v1/stocks",
+                    json={
+                        "ticker": "ORCL",
+                        "name": "Oracle Corporation",
+                        "yf_ticker": "ORCL",
+                        "country": "USA",
+                        "exchange": "NYSE",
+                    },
+                )
+
+            self.assertEqual(r_thai.status_code, 201)
+            self.assertEqual(r_thai.json()["currency"], "THB")
+            self.assertEqual(r_us.status_code, 201)
+            self.assertEqual(r_us.json()["currency"], "USD")
+
+            bad_payloads = [
+                {
+                    "ticker": "PTT",
+                    "name": "PTT",
+                    "yf_ticker": "PTT.BK",
+                    "country": "USA",
+                    "exchange": "NASDAQ",
+                },
+                {
+                    "ticker": "PTT",
+                    "name": "PTT",
+                    "yf_ticker": "PTT",
+                    "country": "USA",
+                    "exchange": "SET",
+                },
+                {
+                    "ticker": "PTT",
+                    "name": "PTT",
+                    "yf_ticker": "PTT.BK",
+                    "country": "THAILAND",
+                    "exchange": "NASDAQ",
+                },
+                {
+                    "ticker": "PTT",
+                    "name": "PTT",
+                    "yf_ticker": "PTT",
+                    "country": "THAILAND",
+                    "exchange": "SET",
+                },
+            ]
+            for payload in bad_payloads:
+                with self.subTest(payload=payload):
+                    resp = client.post("/api/v1/stocks", json=payload)
+                    self.assertEqual(resp.status_code, 422)
+
+    def test_read_stock_prices_and_dividends_endpoints(self) -> None:
+        """Prices and dividends endpoints return descending records with date filters."""
+        with test_session() as session:
+            stock = Stock(
+                ticker="AAPL",
+                name="Apple Inc.",
+                yf_ticker="AAPL",
+                country="USA",
+                exchange="NASDAQ",
+                currency="USD",
+            )
+            session.add(stock)
+            session.commit()
+            session.refresh(stock)
+            assert stock.id is not None
+
+            for day, price in [
+                (datetime.date(2026, 12, 8), Decimal("100.00")),
+                (datetime.date(2026, 12, 9), Decimal("102.00")),
+                (datetime.date(2026, 12, 10), Decimal("105.00")),
+            ]:
+                session.add(
+                    StockPrice(
+                        stock_id=stock.id,
+                        date=day,
+                        open=price,
+                        high=price,
+                        low=price,
+                        close=price,
+                        adj_close=price,
+                        volume=100,
+                    )
+                )
+
+            session.add(
+                StockDividend(
+                    stock_id=stock.id,
+                    ex_date=datetime.date(2026, 8, 10),
+                    amount=Decimal("0.25"),
+                )
+            )
+            session.add(
+                StockDividend(
+                    stock_id=stock.id,
+                    ex_date=datetime.date(2026, 11, 10),
+                    amount=Decimal("0.26"),
+                )
+            )
+            session.commit()
+
+            with test_client(session) as client:
+                r_prices = client.get(
+                    "/api/v1/stocks/AAPL/prices",
+                    params={"start_date": "2026-12-09", "end_date": "2026-12-10"},
+                )
+                self.assertEqual(r_prices.status_code, 200)
+                self.assertEqual(
+                    [p["date"] for p in r_prices.json()],
+                    ["2026-12-10", "2026-12-09"],
+                )
+
+                r_divs = client.get("/api/v1/stocks/AAPL/dividends")
+                self.assertEqual(r_divs.status_code, 200)
+                self.assertEqual(
+                    [(d["ex_date"], d["amount"]) for d in r_divs.json()],
+                    [("2026-11-10", "0.26"), ("2026-08-10", "0.25")],
+                )

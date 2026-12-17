@@ -99,12 +99,17 @@ class StockPriceBase(SQLModel):
         foreign_key="stock.id",
         description="Reference to parent Stock",
     )
-    open: Decimal = Field(decimal_places=2, description="Opening price")
-    high: Decimal = Field(decimal_places=2, description="Daily high price")
-    low: Decimal = Field(decimal_places=2, description="Daily low price")
-    close: Decimal = Field(decimal_places=2, description="Raw unadjusted closing price")
+    open: Decimal = Field(decimal_places=2, max_digits=10, description="Opening price")
+    high: Decimal = Field(
+        decimal_places=2, max_digits=10, description="Daily high price"
+    )
+    low: Decimal = Field(decimal_places=2, max_digits=10, description="Daily low price")
+    close: Decimal = Field(
+        decimal_places=2, max_digits=10, description="Raw unadjusted closing price"
+    )
     adj_close: Decimal = Field(
         decimal_places=2,
+        max_digits=10,
         description="Adjusted closing price accounting for splits and dividend distributions",
     )
     volume: int = Field(
@@ -146,6 +151,7 @@ class StockDividendBase(SQLModel):
     )
     amount: Decimal = Field(
         decimal_places=2,
+        max_digits=10,
         description="Cash dividend payout amount per share",
     )
 

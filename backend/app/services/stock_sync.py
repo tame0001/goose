@@ -301,6 +301,7 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
 
     results: list[StockSyncResult] = []
     batches_by_date: dict[datetime.date, list[Stock]] = {}
+    prior_latest_dates: dict[int, datetime.date | None] = {}
 
     updated_count = 0
     skipped_count = 0
@@ -310,6 +311,7 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
     for stock in stocks:
         assert stock.id is not None
         latest_date = get_latest_price_date(session, stock.id)
+        prior_latest_dates[stock.id] = latest_date
         needs_sync, start_date, reason = _evaluate_sync_need(stock, latest_date)
 
         if not needs_sync or start_date is None:
@@ -374,13 +376,30 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
                 error_count += 1
             continue
 
-        # Step 3: Vectorized extraction per ticker
+        # Step 3: Vectorized extraction per ticker (isolated via savepoint)
         for stock in stock_batch:
             assert stock.id is not None
-            ticker_df = _extract_ticker_df(batch_df, stock.yf_ticker)
-            new_prices, new_divs, quote_updated = _save_ticker_history(
-                session, stock, ticker_df
-            )
+            try:
+                with session.begin_nested():
+                    ticker_df = _extract_ticker_df(batch_df, stock.yf_ticker)
+                    new_prices, new_divs, quote_updated = _save_ticker_history(
+                        session, stock, ticker_df
+                    )
+                    session.flush()
+                    updated_latest_date = get_latest_price_date(session, stock.id)
+            except Exception as exc:
+                logger.error(f"Error processing {stock.yf_ticker} in batch sync: {exc}")
+                error_count += 1
+                results.append(
+                    StockSyncResult(
+                        yf_ticker=stock.yf_ticker,
+                        status="error",
+                        latest_date=prior_latest_dates.get(stock.id),
+                        reason=f"Ticker processing error: {exc}",
+                    )
+                )
+                continue
+
             has_updates = new_prices > 0 or new_divs > 0 or quote_updated
 
             if has_updates:
@@ -394,7 +413,7 @@ def sync_all_active_stocks(session: Session) -> StockSyncSummary:
                     status="updated" if has_updates else "skipped",
                     new_price_records=new_prices,
                     new_dividend_records=new_divs,
-                    latest_date=get_latest_price_date(session, stock.id),
+                    latest_date=updated_latest_date,
                     reason=f"Batch processed: added {new_prices} prices, {new_divs} dividends, quote {stock.latest_price}"
                     if has_updates
                     else "No market data returned from yfinance",

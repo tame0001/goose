@@ -2,17 +2,23 @@ import datetime
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, desc, select
+from sqlmodel import Session
 
 from app.core.database import get_db
+from app.core.market import resolve_market_currency
 from app.crud.stock import (
     AmbiguousSymbolError,
+    create_stock,
     get_all_stocks,
     get_stock_by_symbol,
+    get_stock_by_ticker_and_country,
+    get_stock_by_yf_ticker,
+    get_stock_dividends,
+    get_stock_prices,
     get_stock_response,
 )
 from app.services.stock_sync import sync_all_active_stocks, sync_stock_data
-from models import Stock, StockDividend, StockPrice
+from models import Stock
 from shared.schemas import (
     StockCreateRequest,
     StockDividendResponse,
@@ -33,6 +39,15 @@ def _get_stock_or_404(db: Session, symbol: str) -> Stock:
     if not stock:
         raise HTTPException(status_code=404, detail=f"Stock {symbol} not found")
     return stock
+
+
+def _require_stock_id(stock: Stock) -> int:
+    if stock.id is None:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Stock '{stock.yf_ticker}' is missing a persisted ID",
+        )
+    return stock.id
 
 
 @router.get("", response_model=list[StockResponse])
@@ -89,30 +104,16 @@ def read_stock_prices(
 ):
     """Retrieve daily historical prices for a stock."""
     stock = _get_stock_or_404(db, yf_ticker)
-
-    assert stock.id is not None
-    query = select(StockPrice).where(StockPrice.stock_id == stock.id)
-    if start_date:
-        query = query.where(StockPrice.date >= start_date)
-    if end_date:
-        query = query.where(StockPrice.date <= end_date)
-    query = query.order_by(desc(StockPrice.date))
-
-    return list(db.exec(query).all())
+    stock_id = _require_stock_id(stock)
+    return get_stock_prices(db, stock_id, start_date=start_date, end_date=end_date)
 
 
 @router.get("/{yf_ticker}/dividends", response_model=list[StockDividendResponse])
 def read_stock_dividends(yf_ticker: str, db: Session = Depends(get_db)):
     """Retrieve dividend distribution events for a stock."""
     stock = _get_stock_or_404(db, yf_ticker)
-
-    assert stock.id is not None
-    query = (
-        select(StockDividend)
-        .where(StockDividend.stock_id == stock.id)
-        .order_by(desc(StockDividend.ex_date))
-    )
-    return list(db.exec(query).all())
+    stock_id = _require_stock_id(stock)
+    return get_stock_dividends(db, stock_id)
 
 
 @router.post("", response_model=StockResponse, status_code=201)
@@ -121,24 +122,26 @@ def add_stock(stock_in: StockCreateRequest, db: Session = Depends(get_db)):
     clean_ticker = stock_in.ticker.strip().upper()
     clean_yf_ticker = stock_in.yf_ticker.strip().upper()
     clean_country = stock_in.country.strip().upper()
+    clean_exchange = stock_in.exchange.strip().upper() if stock_in.exchange else None
+
+    try:
+        resolved_currency = resolve_market_currency(
+            country=clean_country,
+            exchange=clean_exchange,
+            yf_ticker=clean_yf_ticker,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # Prevent duplicate yf_ticker
-    existing_yf = db.exec(
-        select(Stock).where(Stock.yf_ticker == clean_yf_ticker)
-    ).first()
-    if existing_yf:
+    if get_stock_by_yf_ticker(db, clean_yf_ticker):
         raise HTTPException(
             status_code=400,
             detail=f"Stock with Yahoo Finance ticker '{clean_yf_ticker}' already exists",
         )
 
     # Prevent duplicate (ticker, country)
-    existing_ticker = db.exec(
-        select(Stock).where(
-            Stock.ticker == clean_ticker, Stock.country == clean_country
-        )
-    ).first()
-    if existing_ticker:
+    if get_stock_by_ticker_and_country(db, clean_ticker, clean_country):
         raise HTTPException(
             status_code=400,
             detail=f"Stock with ticker '{clean_ticker}' already exists in country '{clean_country}'",
@@ -149,15 +152,14 @@ def add_stock(stock_in: StockCreateRequest, db: Session = Depends(get_db)):
         name=stock_in.name.strip(),
         yf_ticker=clean_yf_ticker,
         country=clean_country,
-        exchange=stock_in.exchange.strip().upper() if stock_in.exchange else None,
-        currency=stock_in.currency.strip().upper(),
+        exchange=clean_exchange,
+        currency=resolved_currency,
         sector=stock_in.sector,
         industry=stock_in.industry,
         is_active=stock_in.is_active,
     )
-    db.add(stock)
     try:
-        db.commit()
+        stock = create_stock(db, stock)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
@@ -167,7 +169,6 @@ def add_stock(stock_in: StockCreateRequest, db: Session = Depends(get_db)):
                 f"({clean_ticker} / {clean_country}) already exists"
             ),
         ) from exc
-    db.refresh(stock)
 
     # Automatically backfill 1 year of historical OHLCV prices and dividends
     sync_result = sync_stock_data(db, stock, force_full_year=True)
