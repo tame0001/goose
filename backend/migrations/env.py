@@ -7,7 +7,12 @@ from alembic import context
 from sqlmodel import SQLModel
 from dependencies import SQLALCHEMY_DATABASE_URL
 from models import (
+    AccountingAccount,
+    AccountingCategory,
+    AccountingTransaction,
     AnalystPriceTarget,
+    CreditCardProfile,
+    RecurringTransaction,
     Stock,
     StockDividend,
     StockEarning,

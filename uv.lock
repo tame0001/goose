@@ -479,7 +479,7 @@ wheels = [
 
 [[package]]
 name = "goose-backend"
-version = "0.1.0"
+version = "0.2.0"
 source = { virtual = "backend" }
 dependencies = [
     { name = "alembic" },
@@ -508,7 +508,7 @@ dev = [{ name = "ruff", specifier = "~=0.17.0" }]
 
 [[package]]
 name = "goose-shared"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "shared" }
 dependencies = [
     { name = "pydantic" },

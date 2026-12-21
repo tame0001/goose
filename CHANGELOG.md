@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
+### Added
+- **Full Stack (`shared/`, `backend/`):** Added Personal Accounting Iteration 1 enums, shared `Account` and `Category` Pydantic schemas (`shared/shared/schemas/accounting/`), `AccountingAccount` and `AccountingCategory` SQLModel tables registered in Alembic `env.py`, and unit tests.
+- **Backend (`backend/`):** Added Personal Accounting Iteration 2 CRUD modules, hierarchy/uniqueness validation, idempotent default category seeder, `/api/v1/accounting/accounts` and `/api/v1/accounting/categories` endpoints, and API tests.
+- **Full Stack (`shared/`, `backend/`):** Added Personal Accounting Iteration 3 `AccountingTransaction` model, shared transaction schemas, atomic balance ledger service (Asset/Liability signs, `PENDING` `available_balance`, strict `category_type` matching, inactive account guards), `/api/v1/accounting/transactions` endpoints, category delete protection, and unit/API tests.
+- **Full Stack (`shared/`, `backend/`):** Added Personal Accounting Iteration 4 `BudgetAlertLevel` enum, analytics Pydantic schemas, `accounting_analytics` service (category summary with parent rollup, monthly breakdown, budget status, and month-end clamped pacing), `/api/v1/accounting/analytics` endpoints, and tests.
+- **Web (`web/`):** Added Personal Accounting Iteration 5a TypeScript models, `AccountingService`, lazy-loaded `/accounting` shell with navbar link, Accounts view (per-currency summaries, add/edit/deactivate dialog, default category seeding), and unit tests.
+- **Web (`web/`):** Added Personal Accounting Iteration 5b Transactions ledger view (filter bar, accessible Material table, edit/delete actions), dynamic Expense/Income/Transfer dialog, and unit tests.
+- **Web (`web/`):** Added Personal Accounting Iteration 6 Analytics & Budgets view (`/accounting/analytics` with pacing cards, category breakdown bars, monthly budget targets dialog with threshold badges, income vs. expense trend table), and unit tests.
+- **Full Stack (`shared/`, `backend/`):** Added Personal Accounting Iteration 7a `RecurringTransaction` model, transaction recurrence FK/uniqueness, shared recurring schemas, recurrence engine (month-end clamping, MEC/annual cost, idempotent `post-now`/`sync-due`, renewal alerts), `/api/v1/accounting/recurring` endpoints, and tests.
+- **Web (`web/`):** Added Personal Accounting Iteration 7b Recurring & Subscriptions hub (`/accounting/recurring` with per-currency run-rate cards, 7-day renewal alerts, upcoming list, `Post Now` override dialog, `Sync Due`, add/edit rule dialog), service methods, and unit tests.
+- **Full Stack (`shared/`, `backend/`):** Added Personal Accounting Iteration 8a `CreditCardProfile` model, profile upsert endpoint (`PUT /accounts/{id}/credit-card-profile`), credit card billing-cycle projection engine (`GET /projections/credit-card-bills` with payment subtraction, open-cycle recurring, opt-in discretionary run-rate, strategies, and utilization warning), and tests.
+- **Web (`web/`):** Added Personal Accounting Iteration 8b `CreditCardProfileDialogComponent` and Credit Card Bill Projections section (utilization bars, high-utilization badge, discretionary toggle, closed/open cycle bills) in `/accounting/accounts`, service methods, and unit tests.
+- **Full Stack (`shared/`, `backend/`, `web/`):** Added Personal Accounting Iteration 9 cash flow forecast & liquidity summary schemas, daily checking cash flow simulation (`GET /projections/cash-flow` combining recurring rules and credit card bills without double counting), per-currency liquidity summary (`GET /projections/liquidity-summary` with safe-to-spend and overdraft/buffer risk flags), `/accounting/overview` default command center dashboard (hero KPI cards, cash flow timeline with horizon/event toggles, upcoming obligations with `Post Now`), and backend/frontend tests.
+- **Web (`web/`):** Set `/accounting/overview` (labeled **Dashboard**) as the default app landing page, linked the top-bar brand to `/`, reordered navigation with **Accounting** first, and replaced the stock Angular icon with a custom Goose SVG favicon (`web/public/favicon.svg`).
+
 ### Fixed
 - **Backend (`backend/`):** Applied Alembic migration (`70e474035c46`) to add `stock_guidance` and missing `stock_earning` columns.
 - **Backend (`backend/`):** Made `_save_ticker_history` inserts idempotent for `StockPrice` and `StockDividend` (`BUG-02`).

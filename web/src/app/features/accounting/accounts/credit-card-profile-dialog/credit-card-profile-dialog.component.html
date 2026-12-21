@@ -1,0 +1,83 @@
+<h2 mat-dialog-title>Card Cycle: {{ data.card.name }}</h2>
+
+<form [formGroup]="form" (ngSubmit)="onSubmit()">
+  <mat-dialog-content class="dialog-fields">
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Statement Close Day</mat-label>
+        <input matInput type="number" min="1" max="31" formControlName="statement_close_day" />
+        <mat-hint>1–31 (clamped month-end)</mat-hint>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Payment Due Day</mat-label>
+        <input matInput type="number" min="1" max="31" formControlName="payment_due_day" />
+        <mat-hint>1–31 (clamped month-end)</mat-hint>
+      </mat-form-field>
+    </div>
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Payment Account ({{ data.card.currency }})</mat-label>
+      <mat-select formControlName="payment_account_id">
+        <mat-option [value]="null">None selected</mat-option>
+        @for (acct of matchingPaymentAccounts(); track acct.id) {
+          <mat-option [value]="acct.id">{{ acct.name }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Credit Limit</mat-label>
+        <input matInput formControlName="credit_limit" inputmode="decimal" placeholder="Optional" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>APR (%)</mat-label>
+        <input
+          matInput
+          formControlName="apr_percentage"
+          inputmode="decimal"
+          placeholder="Optional"
+        />
+      </mat-form-field>
+    </div>
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Payment Strategy</mat-label>
+      <mat-select formControlName="payment_strategy">
+        @for (opt of strategyOptions; track opt.value) {
+          <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+
+    @if (selectedStrategy() === 'fixed_amount') {
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Fixed Payment Amount</mat-label>
+        <input matInput formControlName="fixed_payment_amount" inputmode="decimal" />
+        @if (form.controls.fixed_payment_amount.hasError('required')) {
+          <mat-error>Fixed payment amount is required</mat-error>
+        } @else if (form.controls.fixed_payment_amount.hasError('positiveAmount')) {
+          <mat-error>Enter a positive amount</mat-error>
+        }
+      </mat-form-field>
+    } @else if (selectedStrategy() === 'minimum_payment') {
+      <div class="field-row">
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Minimum %</mat-label>
+          <input matInput formControlName="min_payment_pct" inputmode="decimal" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Minimum Floor</mat-label>
+          <input matInput formControlName="min_payment_floor" inputmode="decimal" />
+        </mat-form-field>
+      </div>
+    }
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end">
+    <button type="button" mat-button (click)="onCancel()">Cancel</button>
+    <button type="submit" mat-flat-button [disabled]="form.invalid">Save Card Cycle</button>
+  </mat-dialog-actions>
+</form>

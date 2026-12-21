@@ -10,7 +10,6 @@ This document details the architecture and repository layout for the Goose appli
 goose/
 ├── docs/                      # Architectural & design specifications
 │   ├── API_DESIGN.md          # REST API endpoints, schemas, and sync specifications
-│   ├── CODE_AUDIT_REPORT.md   # Ranked codebase audit findings and remediation order
 │   ├── DATABASE_DESIGN.md     # Relational schema, ER diagram, and SQLite configuration
 │   ├── PERSONAL_ACCOUNTING_SPECIFICATION.md # Personal accounting spec & incremental coding plan
 │   ├── PROJECT_STRUCTURE.md   # System architecture and workspace layout (this document)
@@ -19,28 +18,36 @@ goose/
 ├── shared/                    # Shared Python package (goose-shared)
 │   ├── shared/
 │   │   ├── schemas/           # Pydantic response/request models
+│   │   │   ├── accounting/    # account.py, category.py, transaction.py, analytics.py, recurring.py, projection.py
 │   │   │   ├── stock.py       # StockBaseSchema, StockCreateRequest, StockResponse
 │   │   │   ├── price.py       # StockPriceResponse, StockChangeResponse, StockEarningResponse
 │   │   │   ├── dividend.py    # StockDividendResponse, StockDividendCreate
 │   │   │   └── sync.py        # StockSyncResult, StockSyncSummary
-│   │   ├── enums.py           # Shared enumerations (Currency)
+│   │   ├── enums.py           # Shared enums (Currency, AccountType, PaymentStrategy, CategoryType, TransactionType, TransactionStatus, RecurrenceFrequency, BudgetAlertLevel)
 │   │   └── __init__.py
 │   └── pyproject.toml         # Package definition (name: goose-shared)
 │
 ├── backend/                   # FastAPI REST API & Database server (goose-backend)
 │   ├── app/                   # Server codebase
-│   │   ├── api/               # API router and endpoints (/api/v1/stocks)
+│   │   ├── api/               # API router & endpoint modules (/api/v1)
+│   │   │   ├── api.py         # Root /api/v1 router
+│   │   │   └── endpoints/     # stocks.py, accounting/{accounts,categories,transactions,analytics,recurring,projections}.py
 │   │   ├── core/              # Global configuration & SQLite database engine
-│   │   │   ├── config.py      # Env vars & settings (DATABASE_URL, SQL_ECHO, etc.)
-│   │   │   ├── database.py    # Engine (WAL mode, busy timeout) & get_db generator
-│   │   │   └── market.py      # Timezone-aware exchange trading hours & status checks
-│   │   ├── crud/              # Database operations (crud/stock.py)
+│   │   │   ├── config.py      # Env vars & settings (DATABASE_URL, SQL_ECHO, CORS_ORIGINS)
+│   │   │   ├── database.py    # Engine (WAL mode, busy timeout, PRAGMA foreign_keys=ON) & get_db generator
+│   │   │   └── market.py      # Timezone-aware exchange trading hours & currency derivation
+│   │   ├── crud/              # Database queries & persistence (stock.py, accounting_{account,category,transaction}.py)
 │   │   ├── services/          # Business logic & integrations
-│   │   │   └── stock_sync.py  # Vectorized incremental yfinance batch pipeline
+│   │   │   ├── stock_sync.py  # Vectorized incremental yfinance batch pipeline
+│   │   │   ├── accounting_ledger.py      # Atomic balance deltas, pending adjustments, validation
+│   │   │   ├── accounting_analytics.py   # Category summary, monthly breakdown, budgets, pacing
+│   │   │   ├── accounting_recurring.py   # Recurrence clamping, MEC/annual cost, idempotent posting
+│   │   │   └── accounting_projections.py # Credit card cycles, cash flow simulation, liquidity summary
 │   │   └── main.py            # FastAPI entry point & ASGI config
 │   ├── migrations/            # Alembic migration scripts
+│   ├── tests/                 # Stdlib unittest suite (stock & accounting coverage)
 │   ├── alembic.ini            # Alembic configuration
-│   ├── models.py              # SQLModel tables (Stock, StockPrice, StockDividend, AnalystPriceTarget, StockEarning, StockGuidance)
+│   ├── models.py              # SQLModel tables (Stock*, AnalystPriceTarget, Accounting*, CreditCardProfile, RecurringTransaction)
 │   ├── dependencies.py        # Re-export compatibility layer
 │   ├── db.sql                 # SQLite database file (server-only, not shared at root)
 │   ├── pyproject.toml         # Backend deps (fastapi, sqlmodel, yfinance, alembic, goose-shared)
@@ -50,15 +57,19 @@ goose/
 │   ├── src/
 │   │   ├── app/
 │   │   │   ├── core/
-│   │   │   │   ├── models/    # TypeScript interfaces mirroring shared/ schemas
-│   │   │   │   └── services/  # Angular services (API calls via HttpClient)
-│   │   │   ├── features/      # Feature pages and domain components
-│   │   │   ├── app.config.ts  # App providers (Router, HttpClient, SSR hydration)
-│   │   │   └── app.routes.ts  # Route definitions
+│   │   │   │   ├── models/    # stock.model.ts, accounting.model.ts (mirroring shared/ schemas)
+│   │   │   │   ├── services/  # stock.service.ts, accounting.service.ts (HttpClient)
+│   │   │   │   └── tokens/    # api-base-url.token.ts (/api/v1 base URL token)
+│   │   │   ├── features/
+│   │   │   │   ├── accounting/ # accounting-shell/, overview/, accounts/, transactions/, analytics/, recurring/
+│   │   │   │   └── stocks/     # stock-create/
+│   │   │   ├── app.config.ts  # App providers (Router, HttpClient, SSR hydration, icon font)
+│   │   │   └── app.routes.ts  # Route definitions (default redirect -> /accounting/overview)
 │   │   ├── material-theme.scss # Angular Material 3 theme configuration
 │   │   ├── _mixins.scss       # Responsive breakpoint mixins
 │   │   └── styles.scss        # Global styles & lightweight layout helpers
-│   ├── public/                # Static public assets
+│   ├── public/                # Static public assets (favicon.svg)
+│   ├── proxy.conf.json        # Dev server proxy (/api/v1 -> backend:8000)
 │   ├── angular.json           # Angular build & SCSS schematic configuration
 │   ├── eslint.config.js       # Angular ESLint + Prettier flat config
 │   ├── .prettierrc            # Prettier formatting rules
@@ -102,10 +113,11 @@ graph TD
 ### 2. Database & Server (`backend/`)
 - **FastAPI** is the **exclusive** manager of `db.sql`.
 - `db.sql` lives inside `backend/` — it is a server implementation detail; clients never connect directly.
-- `core/config.py` reads `DATABASE_URL` and `SQL_ECHO` from environment variables.
-- `core/database.py` creates the engine with WAL mode and busy timeout.
-- `core/market.py` provides timezone-aware session status for Thai and US exchanges.
+- `core/config.py` reads `DATABASE_URL`, `SQL_ECHO`, and `CORS_ORIGINS` from environment variables.
+- `core/database.py` creates the engine with WAL mode, busy timeout, and `PRAGMA foreign_keys=ON`.
+- `core/market.py` provides timezone-aware session status and market-currency derivation for Thai and US exchanges.
 - `services/stock_sync.py` executes batched, vectorized yfinance downloads to minimize network requests.
+- `services/accounting_*.py` implements atomic ledger mutations, analytics/budget pacing, recurrence scheduling, credit card billing projections, and daily checking cash flow forecasting.
 - The server runs as an independent process: `uvicorn app.main:app --reload`.
 
 ### 3. Angular Web Client (`web/`)
@@ -138,7 +150,7 @@ target-version = "py312"
 # goose/shared/pyproject.toml
 [project]
 name = "goose-shared"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.12"
 ```
 
@@ -162,7 +174,7 @@ dependencies = [
 The root [`Makefile`](../Makefile) provides unified commands across all modules:
 
 * **Run:** `make sync`, `make backend`, `make web`
-* **Check:** `make check` (`make check-backend` for Ruff + Pyright; `make check-web` for Prettier + ESLint + TypeScript)
+* **Check & Test:** `make check` (`make check-backend` for Ruff + Pyright; `make check-web` for Prettier + ESLint + TypeScript), `make test-backend` (`unittest` suite)
 * **Format:** `make format` (`make format-backend`, `make format-web`)
 * **Maintenance:** `make backup`, `make version V=x.y.z`
 

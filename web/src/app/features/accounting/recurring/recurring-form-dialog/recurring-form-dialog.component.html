@@ -1,0 +1,105 @@
+<h2 mat-dialog-title>{{ isEditMode ? 'Edit Recurring Rule' : 'Add Recurring Rule' }}</h2>
+
+<form [formGroup]="form" (ngSubmit)="onSubmit()">
+  <mat-dialog-content class="dialog-fields">
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Rule / Subscription Name</mat-label>
+      <input matInput formControlName="name" placeholder="e.g. Netflix, Rent, Salary" />
+      @if (form.controls.name.hasError('required')) {
+        <mat-error>Name is required</mat-error>
+      } @else if (form.controls.name.hasError('maxlength')) {
+        <mat-error>Name must be at most 150 characters</mat-error>
+      }
+    </mat-form-field>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Type</mat-label>
+        <mat-select formControlName="transaction_type">
+          @for (opt of typeOptions; track opt.value) {
+            <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Frequency</mat-label>
+        <mat-select formControlName="frequency">
+          @for (opt of frequencyOptions; track opt.value) {
+            <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>{{ isTransfer() ? 'From Account' : 'Account' }}</mat-label>
+        <mat-select formControlName="account_id">
+          @for (acct of availableSourceAccounts(); track acct.id) {
+            <mat-option [value]="acct.id">{{ acct.name }} ({{ acct.currency }})</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      @if (isTransfer()) {
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>To Account</mat-label>
+          <mat-select formControlName="destination_account_id">
+            @for (acct of destinationAccounts(); track acct.id) {
+              <mat-option [value]="acct.id">{{ acct.name }} ({{ acct.currency }})</mat-option>
+            }
+          </mat-select>
+          @if (form.controls.destination_account_id.hasError('required')) {
+            <mat-error>Destination account is required</mat-error>
+          }
+        </mat-form-field>
+      } @else {
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Category</mat-label>
+          <mat-select formControlName="category_id">
+            <mat-option [value]="null">Uncategorized</mat-option>
+            @for (cat of filteredCategories(); track cat.id) {
+              <mat-option [value]="cat.id">{{ cat.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      }
+    </div>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Expected Amount</mat-label>
+        <input matInput formControlName="expected_amount" inputmode="decimal" placeholder="0.00" />
+        @if (form.controls.expected_amount.hasError('required')) {
+          <mat-error>Amount is required</mat-error>
+        } @else if (form.controls.expected_amount.hasError('positiveAmount')) {
+          <mat-error>Enter a positive amount (max 2 decimals)</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Start Date</mat-label>
+        <input matInput type="date" formControlName="start_date" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>End Date</mat-label>
+        <input matInput type="date" formControlName="end_date" />
+        <mat-hint>Optional</mat-hint>
+      </mat-form-field>
+    </div>
+
+    <div class="toggle-row">
+      <mat-slide-toggle formControlName="is_subscription">Track as subscription</mat-slide-toggle>
+      <mat-slide-toggle formControlName="auto_post">Auto-post when due</mat-slide-toggle>
+    </div>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end">
+    <button type="button" mat-button (click)="onCancel()">Cancel</button>
+    <button type="submit" mat-flat-button [disabled]="form.invalid">
+      {{ isEditMode ? 'Save Changes' : 'Create Rule' }}
+    </button>
+  </mat-dialog-actions>
+</form>

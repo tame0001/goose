@@ -1,6 +1,24 @@
 import datetime
 from decimal import Decimal
+from enum import Enum
+import uuid
+
+import sqlalchemy as sa
 from sqlmodel import Field, Index, Relationship, SQLModel, UniqueConstraint
+
+from shared.enums import (
+    AccountType,
+    CategoryType,
+    Currency,
+    PaymentStrategy,
+    RecurrenceFrequency,
+    TransactionStatus,
+    TransactionType,
+)
+
+
+def _enum_values(enum_cls: type[Enum]) -> list[str]:
+    return [str(member.value) for member in enum_cls]
 
 
 # TODO: Add field to show
@@ -380,3 +398,216 @@ class StockGuidance(StockGuidanceBase, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     stock: Stock | None = Relationship(back_populates="guidances")
+
+
+class AccountingAccount(SQLModel, table=True):
+    """Personal accounting bank, credit card, cash, or loan account."""
+
+    __tablename__ = "accounting_accounts"  # type: ignore[assignment]
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True, max_length=100)
+    account_type: AccountType = Field(
+        index=True,
+        sa_type=sa.Enum(
+            AccountType,
+            values_callable=_enum_values,
+            native_enum=False,
+            length=20,
+        ),
+    )
+    institution_name: str | None = Field(default=None, max_length=100)
+    account_number_last4: str | None = Field(default=None, max_length=4)
+    currency: Currency = Field(
+        default=Currency.USD,
+        sa_type=sa.Enum(
+            Currency,
+            values_callable=_enum_values,
+            native_enum=False,
+            length=3,
+        ),
+    )
+    initial_balance: Decimal = Field(
+        default=Decimal("0.00"), max_digits=12, decimal_places=2
+    )
+    current_balance: Decimal = Field(
+        default=Decimal("0.00"), max_digits=12, decimal_places=2
+    )
+    safety_buffer: Decimal = Field(
+        default=Decimal("0.00"), max_digits=12, decimal_places=2
+    )
+    is_active: bool = Field(default=True)
+    created_at: datetime.datetime = Field(
+        default_factory=lambda: datetime.datetime.now(datetime.timezone.utc)
+    )
+
+
+class CreditCardProfile(SQLModel, table=True):
+    """Billing cycle and payment strategy configuration for a credit card account."""
+
+    __tablename__ = "accounting_credit_card_profiles"  # type: ignore[assignment]
+
+    id: int | None = Field(default=None, primary_key=True)
+    account_id: int = Field(
+        foreign_key="accounting_accounts.id", unique=True, index=True
+    )
+    payment_account_id: int | None = Field(
+        default=None, foreign_key="accounting_accounts.id"
+    )
+    statement_close_day: int = Field(ge=1, le=31)
+    payment_due_day: int = Field(ge=1, le=31)
+    credit_limit: Decimal | None = Field(
+        default=None, max_digits=12, decimal_places=2, ge=0
+    )
+    apr_percentage: Decimal | None = Field(
+        default=None, max_digits=5, decimal_places=2, ge=0
+    )
+    payment_strategy: PaymentStrategy = Field(
+        default=PaymentStrategy.FULL_STATEMENT_BALANCE,
+        sa_type=sa.Enum(
+            PaymentStrategy,
+            values_callable=_enum_values,
+            native_enum=False,
+            length=20,
+        ),
+    )
+    fixed_payment_amount: Decimal | None = Field(
+        default=None, max_digits=12, decimal_places=2, ge=0.01
+    )
+    min_payment_pct: Decimal = Field(
+        default=Decimal("2.00"), max_digits=5, decimal_places=2, ge=0
+    )
+    min_payment_floor: Decimal = Field(
+        default=Decimal("25.00"), max_digits=12, decimal_places=2, ge=0
+    )
+
+
+class AccountingCategory(SQLModel, table=True):
+    """Hierarchical personal accounting expense or income category."""
+
+    __tablename__ = "accounting_categories"  # type: ignore[assignment]
+    __table_args__ = (
+        UniqueConstraint(
+            "name", "parent_id", name="uq_accounting_category_name_parent"
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(max_length=100)
+    parent_id: int | None = Field(
+        default=None, foreign_key="accounting_categories.id", index=True
+    )
+    category_type: CategoryType = Field(
+        default=CategoryType.EXPENSE,
+        index=True,
+        sa_type=sa.Enum(
+            CategoryType,
+            values_callable=_enum_values,
+            native_enum=False,
+            length=20,
+        ),
+    )
+    icon: str | None = Field(default=None, max_length=50)
+    monthly_budget: Decimal | None = Field(
+        default=None, max_digits=12, decimal_places=2
+    )
+    is_system: bool = Field(default=False)
+
+
+class RecurringTransaction(SQLModel, table=True):
+    """Recurring bill, income schedule, or tracked subscription rule."""
+
+    __tablename__ = "accounting_recurring_transactions"  # type: ignore[assignment]
+
+    id: int | None = Field(default=None, primary_key=True)
+    account_id: int = Field(foreign_key="accounting_accounts.id", index=True)
+    destination_account_id: int | None = Field(
+        default=None, foreign_key="accounting_accounts.id"
+    )
+    category_id: int | None = Field(
+        default=None, foreign_key="accounting_categories.id"
+    )
+    name: str = Field(max_length=150)
+    expected_amount: Decimal = Field(max_digits=12, decimal_places=2, ge=0.01)
+    transaction_type: TransactionType = Field(
+        default=TransactionType.EXPENSE,
+        sa_type=sa.Enum(
+            TransactionType,
+            values_callable=_enum_values,
+            native_enum=False,
+            length=20,
+        ),
+    )
+    frequency: RecurrenceFrequency = Field(
+        default=RecurrenceFrequency.MONTHLY,
+        sa_type=sa.Enum(
+            RecurrenceFrequency,
+            values_callable=_enum_values,
+            native_enum=False,
+            length=20,
+        ),
+    )
+    start_date: datetime.date
+    end_date: datetime.date | None = Field(default=None)
+    next_due_date: datetime.date = Field(index=True)
+    day_of_month: int | None = Field(default=None, ge=1, le=31)
+    day_of_week: int | None = Field(default=None, ge=0, le=6)
+    is_subscription: bool = Field(default=False)
+    auto_post: bool = Field(default=False)
+    is_active: bool = Field(default=True)
+
+
+class AccountingTransaction(SQLModel, table=True):
+    """Personal accounting ledger entry (expense, income, or transfer)."""
+
+    __tablename__ = "accounting_transactions"  # type: ignore[assignment]
+    __table_args__ = (
+        Index("ix_acct_tx_account_date", "account_id", "transaction_date"),
+        Index("ix_acct_tx_category_date", "category_id", "transaction_date"),
+        UniqueConstraint(
+            "recurring_rule_id",
+            "scheduled_date",
+            name="uq_acct_tx_recurring_scheduled",
+        ),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    account_id: int = Field(foreign_key="accounting_accounts.id", index=True)
+    destination_account_id: int | None = Field(
+        default=None, foreign_key="accounting_accounts.id", index=True
+    )
+    category_id: int | None = Field(
+        default=None, foreign_key="accounting_categories.id", index=True
+    )
+    recurring_rule_id: int | None = Field(
+        default=None,
+        foreign_key="accounting_recurring_transactions.id",
+        index=True,
+    )
+    transaction_date: datetime.date = Field(index=True)
+    scheduled_date: datetime.date | None = Field(default=None)
+    amount: Decimal = Field(max_digits=12, decimal_places=2, ge=0.01)
+    transaction_type: TransactionType = Field(
+        index=True,
+        sa_type=sa.Enum(
+            TransactionType,
+            values_callable=_enum_values,
+            native_enum=False,
+            length=20,
+        ),
+    )
+    status: TransactionStatus = Field(
+        default=TransactionStatus.CLEARED,
+        index=True,
+        sa_type=sa.Enum(
+            TransactionStatus,
+            values_callable=_enum_values,
+            native_enum=False,
+            length=20,
+        ),
+    )
+    payee: str = Field(index=True, max_length=150)
+    notes: str | None = Field(default=None, max_length=500)
+    created_at: datetime.datetime = Field(
+        default_factory=lambda: datetime.datetime.now(datetime.timezone.utc)
+    )

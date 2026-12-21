@@ -1,0 +1,346 @@
+<section class="overview-page">
+  <div class="toolbar-row">
+    <div>
+      <h2 class="section-heading">Cash Flow &amp; Liquidity</h2>
+      <p class="section-subtitle">
+        30-day safety outlook, projected checking balance, and upcoming obligations.
+      </p>
+    </div>
+
+    <div class="toolbar-actions">
+      @if (currencyOptions().length > 1) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="compact-field">
+          <mat-label>Currency</mat-label>
+          <mat-select
+            [value]="selectedCurrency()"
+            (selectionChange)="onCurrencyChange($event.value)"
+          >
+            @for (curr of currencyOptions(); track curr) {
+              <mat-option [value]="curr">{{ curr }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      }
+
+      <mat-slide-toggle
+        [checked]="includeDiscretionaryCc()"
+        (change)="onToggleDiscretionary($event.checked)"
+      >
+        Include discretionary CC
+      </mat-slide-toggle>
+    </div>
+  </div>
+
+  @if (errorMessage()) {
+    <mat-card appearance="outlined" class="state-card error-card">
+      <mat-card-content class="state-content">
+        <mat-icon>error_outline</mat-icon>
+        <span>{{ errorMessage() }}</span>
+        <button mat-button type="button" (click)="loadDashboard()">Retry</button>
+      </mat-card-content>
+    </mat-card>
+  } @else if (loading() && !activeCurrencySummary()) {
+    <div class="spinner-wrap">
+      <mat-spinner diameter="36"></mat-spinner>
+    </div>
+  } @else if (!activeCurrencySummary()) {
+    <mat-card appearance="outlined" class="state-card">
+      <mat-card-content class="empty-content">
+        <mat-icon>account_balance_wallet</mat-icon>
+        <h3>No active accounting accounts yet</h3>
+        <p>Create a checking account or credit card to start forecasting cash flow.</p>
+        <a mat-flat-button routerLink="/accounting/accounts">Go to Accounts</a>
+      </mat-card-content>
+    </mat-card>
+  } @else {
+    @let summary = activeCurrencySummary()!;
+
+    <div class="kpi-grid">
+      <mat-card appearance="outlined" class="kpi-card">
+        <mat-card-content>
+          <span class="kpi-label">Total Liquid Cash</span>
+          <span class="kpi-value primary-text">
+            {{ summary.total_liquid_cash | currency: summary.currency : 'symbol' : '1.2-2' }}
+          </span>
+          <span class="kpi-meta">
+            {{ summary.accounts.length }} active depository
+            {{ summary.accounts.length === 1 ? 'account' : 'accounts' }}
+          </span>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card appearance="outlined" class="kpi-card">
+        <mat-card-content>
+          <span class="kpi-label">Credit Card Debt</span>
+          <span class="kpi-value danger-text">
+            {{ summary.total_credit_card_debt | currency: summary.currency : 'symbol' : '1.2-2' }}
+          </span>
+          <span class="kpi-meta">Current posted liability</span>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card appearance="outlined" class="kpi-card">
+        <mat-card-content>
+          <span class="kpi-label">30d Safe-to-Spend</span>
+          <span class="kpi-value primary-text">
+            {{ summary.total_safe_to_spend_30d | currency: summary.currency : 'symbol' : '1.2-2' }}
+          </span>
+          <span class="kpi-meta">Above safety buffers</span>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card appearance="outlined" class="kpi-card">
+        <mat-card-content>
+          <span class="kpi-label">Lowest 30d Balance</span>
+          @if (summary.lowest_projected_balance_30d !== null) {
+            <span
+              class="kpi-value"
+              [class.danger-text]="isNegative(summary.lowest_projected_balance_30d)"
+              [class.warning-text]="
+                !isNegative(summary.lowest_projected_balance_30d) &&
+                summary.accounts_below_buffer > 0
+              "
+            >
+              {{
+                summary.lowest_projected_balance_30d
+                  | currency: summary.currency : 'symbol' : '1.2-2'
+              }}
+            </span>
+          } @else {
+            <span class="kpi-value">—</span>
+          }
+          <div class="badge-row">
+            @if (summary.accounts_at_overdraft_risk > 0) {
+              <span class="status-badge badge-danger">
+                {{ summary.accounts_at_overdraft_risk }} Overdraft Risk
+              </span>
+            } @else if (summary.accounts_below_buffer > 0) {
+              <span class="status-badge badge-warning">
+                {{ summary.accounts_below_buffer }} Below Buffer
+              </span>
+            } @else {
+              <span class="status-badge badge-ok">Healthy</span>
+            }
+          </div>
+        </mat-card-content>
+      </mat-card>
+    </div>
+
+    <div class="content-grid">
+      <mat-card appearance="outlined" class="panel-card">
+        <mat-card-header>
+          <mat-card-title>Checking Cash Flow Projection</mat-card-title>
+          <mat-card-subtitle
+            >Daily trajectory from recurring rules &amp; card bills</mat-card-subtitle
+          >
+        </mat-card-header>
+
+        <mat-card-content>
+          @if (depositoryAccounts().length === 0) {
+            <p class="muted-note">No active depository accounts in {{ summary.currency }}.</p>
+          } @else {
+            <div class="panel-controls">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="account-field">
+                <mat-label>Account</mat-label>
+                <mat-select
+                  [value]="selectedAccountId()"
+                  (selectionChange)="onAccountChange($event.value)"
+                >
+                  @for (acct of depositoryAccounts(); track acct.account_id) {
+                    <mat-option [value]="acct.account_id">{{ acct.account_name }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="horizon-field">
+                <mat-label>Horizon</mat-label>
+                <mat-select
+                  [value]="horizonDays()"
+                  (selectionChange)="onHorizonChange($event.value)"
+                >
+                  @for (days of horizonOptions; track days) {
+                    <mat-option [value]="days">{{ days }} days</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+
+              <mat-slide-toggle
+                [checked]="showAllDays()"
+                (change)="onToggleShowAllDays($event.checked)"
+              >
+                Show all days
+              </mat-slide-toggle>
+            </div>
+
+            @if (forecastError()) {
+              <p class="danger-text">{{ forecastError() }}</p>
+            } @else if (forecastLoading() && !forecast()) {
+              <div class="spinner-wrap">
+                <mat-spinner diameter="28"></mat-spinner>
+              </div>
+            } @else if (forecast(); as fc) {
+              <div class="trough-strip">
+                <div class="trough-item">
+                  <span class="kpi-label">Available Start</span>
+                  <span class="mono-num">
+                    {{ fc.starting_available_balance | currency: fc.currency : 'symbol' : '1.2-2' }}
+                  </span>
+                </div>
+                <div class="trough-item">
+                  <span class="kpi-label">Projected Trough</span>
+                  <span
+                    class="mono-num"
+                    [class.danger-text]="fc.has_overdraft_risk"
+                    [class.warning-text]="!fc.has_overdraft_risk && fc.has_low_balance_risk"
+                  >
+                    {{ fc.min_projected_balance | currency: fc.currency : 'symbol' : '1.2-2' }}
+                    on {{ fc.min_projected_date | date: 'mediumDate' : 'UTC' }}
+                  </span>
+                </div>
+                <div class="trough-item">
+                  <span class="kpi-label">Safety Buffer</span>
+                  <span class="mono-num">
+                    {{ fc.safety_buffer | currency: fc.currency : 'symbol' : '1.2-2' }}
+                  </span>
+                </div>
+                <div class="badge-row">
+                  @if (fc.has_overdraft_risk) {
+                    <span class="status-badge badge-danger">Overdraft Risk</span>
+                  } @else if (fc.has_low_balance_risk) {
+                    <span class="status-badge badge-warning">Low Buffer</span>
+                  } @else {
+                    <span class="status-badge badge-ok">On Track</span>
+                  }
+                </div>
+              </div>
+
+              <div class="table-scroll-container">
+                <table mat-table [dataSource]="visibleTimeline()" class="timeline-table">
+                  <ng-container matColumnDef="date">
+                    <th mat-header-cell *matHeaderCellDef>Date</th>
+                    <td mat-cell *matCellDef="let row" class="nowrap-cell">
+                      {{ row.date | date: 'mediumDate' : 'UTC' }}
+                    </td>
+                  </ng-container>
+
+                  <ng-container matColumnDef="events">
+                    <th mat-header-cell *matHeaderCellDef>Events</th>
+                    <td mat-cell *matCellDef="let row">
+                      @if (row.events.length === 0) {
+                        <span class="muted-note">—</span>
+                      } @else {
+                        <div class="event-list">
+                          @for (
+                            ev of row.events;
+                            track ev.source_id + '-' + ev.event_type + '-' + ev.label
+                          ) {
+                            <div class="event-item">
+                              <span class="event-label">{{ ev.label }}</span>
+                              <span class="event-tag">{{ eventTypeLabel(ev.event_type) }}</span>
+                            </div>
+                          }
+                        </div>
+                      }
+                    </td>
+                  </ng-container>
+
+                  <ng-container matColumnDef="inflows">
+                    <th mat-header-cell *matHeaderCellDef class="num-col">Inflows</th>
+                    <td mat-cell *matCellDef="let row" class="num-col primary-text">
+                      @if (isPositive(row.inflows)) {
+                        +{{ row.inflows | currency: fc.currency : 'symbol' : '1.2-2' }}
+                      } @else {
+                        —
+                      }
+                    </td>
+                  </ng-container>
+
+                  <ng-container matColumnDef="outflows">
+                    <th mat-header-cell *matHeaderCellDef class="num-col">Outflows</th>
+                    <td mat-cell *matCellDef="let row" class="num-col danger-text">
+                      @if (isPositive(row.outflows)) {
+                        -{{ row.outflows | currency: fc.currency : 'symbol' : '1.2-2' }}
+                      } @else {
+                        —
+                      }
+                    </td>
+                  </ng-container>
+
+                  <ng-container matColumnDef="endingBalance">
+                    <th mat-header-cell *matHeaderCellDef class="num-col">Ending</th>
+                    <td
+                      mat-cell
+                      *matCellDef="let row"
+                      class="num-col strong-num"
+                      [class.danger-text]="row.below_zero"
+                      [class.warning-text]="!row.below_zero && row.below_safety_buffer"
+                    >
+                      {{ row.ending_balance | currency: fc.currency : 'symbol' : '1.2-2' }}
+                    </td>
+                  </ng-container>
+
+                  <tr mat-header-row *matHeaderRowDef="timelineColumns"></tr>
+                  <tr mat-row *matRowDef="let row; columns: timelineColumns"></tr>
+                </table>
+              </div>
+            }
+          }
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card appearance="outlined" class="panel-card">
+        <mat-card-header>
+          <mat-card-title>Upcoming Obligations</mat-card-title>
+          <mat-card-subtitle>Next 30 days recurring items &amp; card statements</mat-card-subtitle>
+        </mat-card-header>
+
+        <mat-card-content>
+          @if (upcomingObligations().length === 0) {
+            <p class="muted-note">No upcoming obligations in {{ summary.currency }}.</p>
+          } @else {
+            <div class="obligation-list">
+              @for (item of upcomingObligations(); track item.key) {
+                <div class="obligation-row">
+                  <div class="obligation-info">
+                    <div class="obligation-title-row">
+                      <span class="obligation-title">{{ item.title }}</span>
+                      @if (item.isAlert) {
+                        <span class="status-badge badge-warning">
+                          {{ item.kind === 'credit_card' ? 'Statement' : 'Alert' }}
+                        </span>
+                      }
+                    </div>
+                    <span class="obligation-meta">
+                      {{ item.subtitle }} · Due {{ item.dueDate | date: 'mediumDate' : 'UTC' }}
+                    </span>
+                  </div>
+
+                  <div class="obligation-actions">
+                    <span
+                      class="mono-num"
+                      [class.primary-text]="item.isIncome"
+                      [class.danger-text]="!item.isIncome"
+                    >
+                      {{ item.isIncome ? '+' : '-'
+                      }}{{ item.amount | currency: item.currency : 'symbol' : '1.2-2' }}
+                    </span>
+                    @if (item.recurring; as rec) {
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        class="compact-btn"
+                        (click)="openPostNow(rec)"
+                      >
+                        Post Now
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+    </div>
+  }
+</section>

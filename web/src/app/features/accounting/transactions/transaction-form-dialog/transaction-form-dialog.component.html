@@ -1,0 +1,111 @@
+<h2 mat-dialog-title>{{ isEditMode ? 'Edit Transaction' : 'Add Transaction' }}</h2>
+
+<form [formGroup]="form" (ngSubmit)="onSubmit()">
+  <mat-dialog-content class="dialog-fields">
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Type</mat-label>
+        <mat-select formControlName="transaction_type">
+          @for (opt of typeOptions; track opt.value) {
+            <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Status</mat-label>
+        <mat-select formControlName="status">
+          @for (opt of statusOptions; track opt.value) {
+            <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Date</mat-label>
+        <input matInput type="date" formControlName="transaction_date" />
+        @if (form.controls.transaction_date.hasError('required')) {
+          <mat-error>Date is required</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Amount</mat-label>
+        <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
+        @if (form.controls.amount.hasError('required')) {
+          <mat-error>Amount is required</mat-error>
+        } @else if (form.controls.amount.hasError('positiveAmount')) {
+          <mat-error>Enter a positive amount (max 2 decimals)</mat-error>
+        }
+      </mat-form-field>
+    </div>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>{{ isTransfer() ? 'From Account' : 'Account' }}</mat-label>
+        <mat-select formControlName="account_id">
+          @for (acct of availableSourceAccounts(); track acct.id) {
+            <mat-option [value]="acct.id">{{ acct.name }} ({{ acct.currency }})</mat-option>
+          }
+        </mat-select>
+        @if (form.controls.account_id.hasError('required')) {
+          <mat-error>Account is required</mat-error>
+        }
+      </mat-form-field>
+
+      @if (isTransfer()) {
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>To Account</mat-label>
+          <mat-select formControlName="destination_account_id">
+            @for (acct of destinationAccounts(); track acct.id) {
+              <mat-option [value]="acct.id">{{ acct.name }} ({{ acct.currency }})</mat-option>
+            }
+          </mat-select>
+          @if (destinationAccounts().length === 0) {
+            <mat-hint>No other active same-currency accounts</mat-hint>
+          }
+          @if (form.controls.destination_account_id.hasError('required')) {
+            <mat-error>Destination account is required</mat-error>
+          }
+        </mat-form-field>
+      } @else {
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Category</mat-label>
+          <mat-select formControlName="category_id">
+            <mat-option [value]="null">Uncategorized</mat-option>
+            @for (cat of filteredCategories(); track cat.id) {
+              <mat-option [value]="cat.id">{{ cat.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      }
+    </div>
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Payee</mat-label>
+      <input matInput formControlName="payee" placeholder="e.g. Whole Foods, Employer" />
+      @if (form.controls.payee.hasError('required')) {
+        <mat-error>Payee is required</mat-error>
+      } @else if (form.controls.payee.hasError('maxlength')) {
+        <mat-error>Payee must be at most 150 characters</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Notes</mat-label>
+      <textarea matInput formControlName="notes" rows="2" placeholder="Optional memo"></textarea>
+      @if (form.controls.notes.hasError('maxlength')) {
+        <mat-error>Notes must be at most 500 characters</mat-error>
+      }
+    </mat-form-field>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end">
+    <button type="button" mat-button (click)="onCancel()">Cancel</button>
+    <button type="submit" mat-flat-button [disabled]="form.invalid">
+      {{ isEditMode ? 'Save Changes' : 'Add Transaction' }}
+    </button>
+  </mat-dialog-actions>
+</form>

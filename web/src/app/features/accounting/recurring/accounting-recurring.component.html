@@ -1,0 +1,255 @@
+<section class="recurring-page" aria-labelledby="recurring-heading">
+  <div class="toolbar-row">
+    <h2 id="recurring-heading" class="section-heading">Recurring &amp; Subscriptions</h2>
+
+    <div class="toolbar-actions">
+      <mat-slide-toggle
+        [checked]="subscriptionsOnly()"
+        (change)="onToggleSubscriptionsOnly($event.checked)"
+      >
+        Subscriptions only
+      </mat-slide-toggle>
+
+      <mat-slide-toggle
+        [checked]="includeInactive()"
+        (change)="onToggleIncludeInactive($event.checked)"
+      >
+        Show inactive
+      </mat-slide-toggle>
+
+      <button type="button" mat-stroked-button [disabled]="syncing()" (click)="syncDue()">
+        <mat-icon>sync</mat-icon>
+        <span>{{ syncing() ? 'Syncing...' : 'Sync Due' }}</span>
+      </button>
+
+      <button
+        type="button"
+        mat-flat-button
+        [disabled]="activeAccounts().length === 0"
+        (click)="openCreateDialog()"
+      >
+        <mat-icon>add</mat-icon>
+        <span>Add Rule</span>
+      </button>
+    </div>
+  </div>
+
+  @if (errorMessage(); as error) {
+    <mat-card class="error-card" appearance="outlined" role="alert">
+      <mat-card-content>
+        <mat-icon aria-hidden="true">error</mat-icon>
+        <span>{{ error }}</span>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (renewalAlerts().length > 0) {
+    <mat-card class="alert-banner" appearance="outlined" role="status">
+      <mat-card-content>
+        <mat-icon aria-hidden="true">notifications_active</mat-icon>
+        <span>
+          <strong>{{ renewalAlerts().length }}</strong> upcoming renewal alert(s) within 7 days:
+          @for (alert of renewalAlerts(); track alert.recurring_rule_id + alert.scheduled_date) {
+            <span class="alert-item">
+              {{ alert.name }} ({{ alert.scheduled_date | date: 'mediumDate' : 'UTC' }})
+            </span>
+          }
+        </span>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (costSummaries().length > 0) {
+    <div class="summary-grid" aria-label="Recurring expense run-rate by currency">
+      @for (summary of costSummaries(); track summary.currency) {
+        <mat-card class="summary-card" appearance="outlined">
+          <mat-card-header>
+            <mat-card-title>{{ summary.currency }} Run-Rate</mat-card-title>
+            <mat-card-subtitle>{{ summary.activeCount }} active expense rule(s)</mat-card-subtitle>
+          </mat-card-header>
+          <mat-card-content class="summary-metrics">
+            <div class="metric">
+              <span class="metric-label">Monthly Equivalent</span>
+              <span class="metric-value">
+                {{ summary.monthlyEquivalent | currency: summary.currency : 'symbol' : '1.2-2' }}
+              </span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Annual Total</span>
+              <span class="metric-value">
+                {{ summary.annualTotal | currency: summary.currency : 'symbol' : '1.2-2' }}
+              </span>
+            </div>
+          </mat-card-content>
+        </mat-card>
+      }
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="loading-state" role="status" aria-live="polite">
+      <mat-spinner diameter="32"></mat-spinner>
+      <span>Loading recurring rules...</span>
+    </div>
+  } @else {
+    <mat-card class="panel-card" appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>Upcoming (Next 30 Days)</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        @if (upcoming().length === 0) {
+          <p class="empty-note">No upcoming occurrences in the next 30 days.</p>
+        } @else {
+          <div class="upcoming-list">
+            @for (item of upcoming(); track item.recurring_rule_id + '-' + item.scheduled_date) {
+              <div class="upcoming-row">
+                <div class="upcoming-info">
+                  <span class="row-title">
+                    {{ item.name }}
+                    @if (item.is_renewal_alert) {
+                      <span class="badge badge-alert">Renewal Alert</span>
+                    }
+                    <span
+                      class="badge"
+                      [class.badge-auto]="item.auto_post"
+                      [class.badge-reminder]="!item.auto_post"
+                    >
+                      {{ item.auto_post ? 'Auto-post' : 'Reminder' }}
+                    </span>
+                  </span>
+                  <span class="row-sub">
+                    {{ item.account_name }} · {{ frequencyLabel(item.frequency) }} ·
+                    {{ item.scheduled_date | date: 'mediumDate' : 'UTC' }} ·
+                    {{ dueLabel(item.days_until_due) }}
+                  </span>
+                </div>
+                <div class="upcoming-actions">
+                  <span class="amount-cell">
+                    {{ item.expected_amount | currency: item.currency : 'symbol' : '1.2-2' }}
+                  </span>
+                  <button type="button" mat-stroked-button (click)="openPostNowFromUpcoming(item)">
+                    Post Now
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="panel-card" appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>All Rules</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        @if (rules().length === 0) {
+          <p class="empty-note">No recurring rules yet. Add a subscription, bill, or paycheck.</p>
+        } @else {
+          <div class="table-scroll-container">
+            <table mat-table [dataSource]="rules()" class="rules-table">
+              <ng-container matColumnDef="name">
+                <th mat-header-cell *matHeaderCellDef>Name</th>
+                <td mat-cell *matCellDef="let rule">
+                  <span class="row-title">
+                    {{ rule.name }}
+                    @if (rule.is_subscription) {
+                      <span class="badge badge-sub">Sub</span>
+                    }
+                    @if (!rule.is_active) {
+                      <span class="badge badge-reminder">Inactive</span>
+                    }
+                  </span>
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="account">
+                <th mat-header-cell *matHeaderCellDef>Account</th>
+                <td mat-cell *matCellDef="let rule">{{ accountName(rule.account_id) }}</td>
+              </ng-container>
+
+              <ng-container matColumnDef="frequency">
+                <th mat-header-cell *matHeaderCellDef>Frequency</th>
+                <td mat-cell *matCellDef="let rule">{{ frequencyLabel(rule.frequency) }}</td>
+              </ng-container>
+
+              <ng-container matColumnDef="amount">
+                <th mat-header-cell *matHeaderCellDef class="num-col">Amount</th>
+                <td mat-cell *matCellDef="let rule" class="num-col amount-cell">
+                  {{ rule.expected_amount | currency: rule.currency : 'symbol' : '1.2-2' }}
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="mec">
+                <th mat-header-cell *matHeaderCellDef class="num-col">Monthly Equiv</th>
+                <td mat-cell *matCellDef="let rule" class="num-col amount-cell">
+                  {{ rule.monthly_equivalent_cost | currency: rule.currency : 'symbol' : '1.2-2' }}
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="nextDue">
+                <th mat-header-cell *matHeaderCellDef>Next Due</th>
+                <td mat-cell *matCellDef="let rule">
+                  {{ rule.next_due_date | date: 'mediumDate' : 'UTC' }}
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="mode">
+                <th mat-header-cell *matHeaderCellDef>Mode</th>
+                <td mat-cell *matCellDef="let rule">
+                  {{ rule.auto_post ? 'Auto-post' : 'Reminder' }}
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="actions">
+                <th mat-header-cell *matHeaderCellDef class="actions-col">Actions</th>
+                <td mat-cell *matCellDef="let rule" class="actions-col">
+                  @if (rule.is_active) {
+                    <button
+                      type="button"
+                      mat-icon-button
+                      [attr.aria-label]="'Post ' + rule.name + ' now'"
+                      (click)="openPostNowFromRule(rule)"
+                    >
+                      <mat-icon>play_arrow</mat-icon>
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    mat-icon-button
+                    [attr.aria-label]="'Edit rule ' + rule.name"
+                    (click)="openEditDialog(rule)"
+                  >
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                  @if (rule.is_active) {
+                    <button
+                      type="button"
+                      mat-icon-button
+                      [attr.aria-label]="'Deactivate rule ' + rule.name"
+                      (click)="deactivateRule(rule)"
+                    >
+                      <mat-icon>block</mat-icon>
+                    </button>
+                  } @else {
+                    <button
+                      type="button"
+                      mat-icon-button
+                      [attr.aria-label]="'Reactivate rule ' + rule.name"
+                      (click)="reactivateRule(rule)"
+                    >
+                      <mat-icon>restore</mat-icon>
+                    </button>
+                  }
+                </td>
+              </ng-container>
+
+              <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+              <tr mat-row *matRowDef="let row; columns: displayedColumns"></tr>
+            </table>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+</section>

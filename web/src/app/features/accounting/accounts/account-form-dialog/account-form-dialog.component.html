@@ -1,0 +1,88 @@
+<h2 mat-dialog-title>{{ isEditMode ? 'Edit Account' : 'Add Account' }}</h2>
+
+<form [formGroup]="form" (ngSubmit)="onSubmit()">
+  <mat-dialog-content class="dialog-fields">
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Account Name</mat-label>
+      <input matInput formControlName="name" placeholder="e.g. Main Checking" />
+      @if (form.controls.name.hasError('required')) {
+        <mat-error>Account name is required</mat-error>
+      } @else if (form.controls.name.hasError('maxlength')) {
+        <mat-error>Name must be at most 100 characters</mat-error>
+      }
+    </mat-form-field>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Account Type</mat-label>
+        <mat-select formControlName="account_type">
+          @for (option of accountTypeOptions; track option.value) {
+            <mat-option [value]="option.value">{{ option.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Currency</mat-label>
+        <mat-select formControlName="currency">
+          @for (curr of currencyOptions; track curr) {
+            <mat-option [value]="curr">{{ curr }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-2">
+        <mat-label>Institution</mat-label>
+        <input matInput formControlName="institution_name" placeholder="e.g. Chase, KBank" />
+        <mat-hint>Optional</mat-hint>
+        @if (form.controls.institution_name.hasError('maxlength')) {
+          <mat-error>Must be at most 100 characters</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Last 4 Digits</mat-label>
+        <input matInput formControlName="account_number_last4" placeholder="1234" maxlength="4" />
+        <mat-hint>Optional</mat-hint>
+        @if (form.controls.account_number_last4.hasError('last4')) {
+          <mat-error>Enter exactly 4 digits</mat-error>
+        }
+      </mat-form-field>
+    </div>
+
+    <div class="field-row">
+      @if (!isEditMode) {
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Initial Balance</mat-label>
+          <input
+            matInput
+            formControlName="initial_balance"
+            inputmode="decimal"
+            placeholder="0.00"
+          />
+          @if (form.controls.initial_balance.hasError('pattern')) {
+            <mat-error>Enter a valid amount (up to 2 decimals)</mat-error>
+          }
+        </mat-form-field>
+      }
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Safety Buffer</mat-label>
+        <input matInput formControlName="safety_buffer" inputmode="decimal" placeholder="0.00" />
+        <mat-hint>Low-balance alert threshold</mat-hint>
+        @if (form.controls.safety_buffer.hasError('pattern')) {
+          <mat-error>Must be a non-negative amount</mat-error>
+        }
+      </mat-form-field>
+    </div>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end">
+    <button type="button" mat-button (click)="onCancel()">Cancel</button>
+    <button type="submit" mat-flat-button [disabled]="form.invalid">
+      {{ isEditMode ? 'Save Changes' : 'Create Account' }}
+    </button>
+  </mat-dialog-actions>
+</form>

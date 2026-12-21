@@ -1,0 +1,221 @@
+<section class="transactions-page" aria-labelledby="transactions-heading">
+  <div class="toolbar-row">
+    <div>
+      <h2 id="transactions-heading" class="section-heading">Transactions</h2>
+      @if (!loading() && activeAccounts().length === 0) {
+        <p class="toolbar-hint">Create an active account first to record transactions.</p>
+      }
+    </div>
+
+    <button
+      type="button"
+      mat-flat-button
+      [disabled]="activeAccounts().length === 0"
+      (click)="openCreateDialog()"
+    >
+      <mat-icon>add</mat-icon>
+      <span>Add Transaction</span>
+    </button>
+  </div>
+
+  <mat-card class="filter-card" appearance="outlined">
+    <mat-card-content>
+      <div class="filter-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Account</mat-label>
+          <mat-select
+            [value]="selectedAccountId()"
+            (selectionChange)="selectedAccountId.set($event.value)"
+          >
+            <mat-option [value]="null">All accounts</mat-option>
+            @for (acct of accounts(); track acct.id) {
+              <mat-option [value]="acct.id">{{ acct.name }} ({{ acct.currency }})</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Category</mat-label>
+          <mat-select
+            [value]="selectedCategoryId()"
+            (selectionChange)="selectedCategoryId.set($event.value)"
+          >
+            <mat-option [value]="null">All categories</mat-option>
+            @for (cat of categoryOptions(); track cat.id) {
+              <mat-option [value]="cat.id">{{ cat.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Type</mat-label>
+          <mat-select [value]="selectedType()" (selectionChange)="selectedType.set($event.value)">
+            <mat-option [value]="null">All types</mat-option>
+            <mat-option value="expense">Expense</mat-option>
+            <mat-option value="income">Income</mat-option>
+            <mat-option value="transfer">Transfer</mat-option>
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Start Date</mat-label>
+          <input
+            matInput
+            type="date"
+            [value]="startDate()"
+            (input)="startDate.set($any($event.target).value)"
+          />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>End Date</mat-label>
+          <input
+            matInput
+            type="date"
+            [value]="endDate()"
+            (input)="endDate.set($any($event.target).value)"
+          />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Search</mat-label>
+          <input
+            matInput
+            placeholder="Payee or notes"
+            [value]="searchText()"
+            (input)="searchText.set($any($event.target).value)"
+            (keydown.enter)="applyFilters()"
+          />
+        </mat-form-field>
+      </div>
+
+      <div class="filter-actions">
+        @if (hasActiveFilters()) {
+          <button type="button" mat-button (click)="clearFilters()">Clear</button>
+        }
+        <button type="button" mat-stroked-button (click)="applyFilters()">
+          <mat-icon>filter_list</mat-icon>
+          <span>Apply Filters</span>
+        </button>
+      </div>
+    </mat-card-content>
+  </mat-card>
+
+  @if (errorMessage(); as error) {
+    <mat-card class="error-card" appearance="outlined" role="alert">
+      <mat-card-content>
+        <mat-icon aria-hidden="true">error</mat-icon>
+        <span>{{ error }}</span>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (loading()) {
+    <div class="loading-state" role="status" aria-live="polite">
+      <mat-spinner diameter="32"></mat-spinner>
+      <span>Loading transactions...</span>
+    </div>
+  } @else if (transactions().length === 0) {
+    <mat-card class="empty-card" appearance="outlined">
+      <mat-card-content>
+        <mat-icon class="empty-icon" aria-hidden="true">receipt_long</mat-icon>
+        <p class="empty-title">No transactions found</p>
+        <p class="empty-subtitle">
+          @if (hasActiveFilters()) {
+            Try clearing or adjusting your filters.
+          } @else {
+            Record your first expense, income, or transfer.
+          }
+        </p>
+      </mat-card-content>
+    </mat-card>
+  } @else {
+    <mat-card class="table-card" appearance="outlined">
+      <div class="table-scroll-container">
+        <table mat-table [dataSource]="transactions()" class="ledger-table">
+          <ng-container matColumnDef="date">
+            <th mat-header-cell *matHeaderCellDef>Date</th>
+            <td mat-cell *matCellDef="let tx">
+              {{ tx.transaction_date | date: 'mediumDate' : 'UTC' }}
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="payee">
+            <th mat-header-cell *matHeaderCellDef>Payee</th>
+            <td mat-cell *matCellDef="let tx">
+              <div class="payee-cell">
+                <span class="payee-name">{{ tx.payee }}</span>
+                @if (tx.notes) {
+                  <span class="payee-notes">{{ tx.notes }}</span>
+                }
+              </div>
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="account">
+            <th mat-header-cell *matHeaderCellDef>Account</th>
+            <td mat-cell *matCellDef="let tx">{{ accountDisplay(tx) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="category">
+            <th mat-header-cell *matHeaderCellDef>Category</th>
+            <td mat-cell *matCellDef="let tx">{{ categoryDisplay(tx) }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="status">
+            <th mat-header-cell *matHeaderCellDef>Status</th>
+            <td mat-cell *matCellDef="let tx">
+              <span
+                class="status-badge"
+                [class.status-pending]="tx.status === 'pending'"
+                [class.status-cleared]="tx.status === 'cleared'"
+                [class.status-reconciled]="tx.status === 'reconciled'"
+              >
+                {{ tx.status }}
+              </span>
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="amount">
+            <th mat-header-cell *matHeaderCellDef class="amount-col">Amount</th>
+            <td
+              mat-cell
+              *matCellDef="let tx"
+              class="amount-col amount-cell"
+              [class.income-text]="tx.transaction_type === 'income'"
+              [class.expense-text]="tx.transaction_type === 'expense'"
+            >
+              {{ amountPrefix(tx)
+              }}{{ tx.amount | currency: accountCurrency(tx) : 'symbol' : '1.2-2' }}
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef class="actions-col">Actions</th>
+            <td mat-cell *matCellDef="let tx" class="actions-col">
+              <button
+                type="button"
+                mat-icon-button
+                [attr.aria-label]="'Edit transaction ' + tx.payee"
+                (click)="openEditDialog(tx)"
+              >
+                <mat-icon>edit</mat-icon>
+              </button>
+              <button
+                type="button"
+                mat-icon-button
+                [attr.aria-label]="'Delete transaction ' + tx.payee"
+                (click)="deleteTransaction(tx)"
+              >
+                <mat-icon>delete</mat-icon>
+              </button>
+            </td>
+          </ng-container>
+
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns"></tr>
+        </table>
+      </div>
+    </mat-card>
+  }
+</section>

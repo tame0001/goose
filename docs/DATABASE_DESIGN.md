@@ -45,6 +45,20 @@ erDiagram
     }
 ```
 
+### Personal Accounting
+
+```mermaid
+erDiagram
+    ACCOUNTING_ACCOUNTS ||--o| ACCOUNTING_CREDIT_CARD_PROFILES : "has billing cycle profile"
+    ACCOUNTING_ACCOUNTS ||--o{ ACCOUNTING_CREDIT_CARD_PROFILES : "payment_account_id"
+    ACCOUNTING_CATEGORIES ||--o{ ACCOUNTING_CATEGORIES : "parent_id (2-level hierarchy)"
+    ACCOUNTING_ACCOUNTS ||--o{ ACCOUNTING_RECURRING_TRANSACTIONS : "source / destination account"
+    ACCOUNTING_CATEGORIES ||--o{ ACCOUNTING_RECURRING_TRANSACTIONS : "optional category"
+    ACCOUNTING_ACCOUNTS ||--o{ ACCOUNTING_TRANSACTIONS : "source / destination account"
+    ACCOUNTING_CATEGORIES ||--o{ ACCOUNTING_TRANSACTIONS : "optional category"
+    ACCOUNTING_RECURRING_TRANSACTIONS ||--o{ ACCOUNTING_TRANSACTIONS : "posted occurrences"
+```
+
 ---
 
 ## 3. Database Schema Definitions
@@ -189,6 +203,111 @@ Forward management guidance ranges and outlook commentary announced during corpo
 
 ---
 
+### G. `accounting_accounts` Table
+Personal accounting bank, credit card, cash, investment-cash, or loan accounts.
+
+| Column | Type | Constraints | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `PRIMARY KEY` | Auto-incrementing account ID. |
+| `name` | `VARCHAR(100)` | `NOT NULL, INDEX` | Account display name. |
+| `account_type` | `VARCHAR(20)` | `NOT NULL, INDEX` | Enum (`checking`, `savings`, `credit_card`, `cash`, `investment_cash`, `loan`). |
+| `institution_name` | `VARCHAR(100)` | `NULLABLE` | Bank or card issuer name. |
+| `account_number_last4` | `VARCHAR(4)` | `NULLABLE` | Optional last 4 digits. |
+| `currency` | `VARCHAR(3)` | `DEFAULT 'USD'` | Account currency (`USD`, `THB`, `EUR`). |
+| `initial_balance` | `NUMERIC(12, 2)` | `DEFAULT 0.00` | Opening balance (positive debt for liability accounts). |
+| `current_balance` | `NUMERIC(12, 2)` | `DEFAULT 0.00` | Persisted cleared/reconciled balance. |
+| `safety_buffer` | `NUMERIC(12, 2)` | `DEFAULT 0.00` | Minimum desired cash cushion for low-buffer warnings and safe-to-spend. |
+| `is_active` | `BOOLEAN` | `DEFAULT TRUE` | Soft-deactivation flag. |
+| `created_at` | `DATETIME` | `DEFAULT UTC` | Audit timestamp. |
+
+---
+
+### H. `accounting_credit_card_profiles` Table
+Billing cycle, utilization, and payment strategy configuration attached 1:1 to credit card accounts.
+
+| Column | Type | Constraints | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `PRIMARY KEY` | Record ID. |
+| `account_id` | `INTEGER` | `UNIQUE, INDEX, FK (accounting_accounts.id)` | Credit card account reference. |
+| `payment_account_id` | `INTEGER` | `NULLABLE, FK (accounting_accounts.id)` | Same-currency checking/savings source for bill projections. |
+| `statement_close_day` | `INTEGER` | `NOT NULL (1–31)` | Statement closing day of month (clamped at month-end). |
+| `payment_due_day` | `INTEGER` | `NOT NULL (1–31)` | Payment due day of month (clamped at month-end). |
+| `credit_limit` | `NUMERIC(12, 2)` | `NULLABLE, >= 0` | Card credit limit for utilization calculation. |
+| `apr_percentage` | `NUMERIC(5, 2)` | `NULLABLE, >= 0` | Optional APR percentage. |
+| `payment_strategy` | `VARCHAR(20)` | `DEFAULT 'full_statement'` | Enum (`full_statement`, `minimum_payment`, `fixed_amount`). |
+| `fixed_payment_amount` | `NUMERIC(12, 2)` | `NULLABLE, >= 0.01` | Target payment when strategy is `fixed_amount`. |
+| `min_payment_pct` | `NUMERIC(5, 2)` | `DEFAULT 2.00, >= 0` | Minimum payment percentage of statement balance. |
+| `min_payment_floor` | `NUMERIC(12, 2)` | `DEFAULT 25.00, >= 0` | Minimum dollar/currency floor for minimum payment. |
+
+---
+
+### I. `accounting_categories` Table
+2-level hierarchical expense and income categories.
+
+| Column | Type | Constraints | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `PRIMARY KEY` | Category ID. |
+| `name` | `VARCHAR(100)` | `NOT NULL` | Category display name. |
+| `parent_id` | `INTEGER` | `NULLABLE, INDEX, FK (accounting_categories.id)` | Optional parent category ID (max depth 2). |
+| `category_type` | `VARCHAR(20)` | `DEFAULT 'expense', INDEX` | Enum (`expense`, `income`). |
+| `icon` | `VARCHAR(50)` | `NULLABLE` | Material icon name. |
+| `monthly_budget` | `NUMERIC(12, 2)` | `NULLABLE` | Optional monthly budget target. |
+| `is_system` | `BOOLEAN` | `DEFAULT FALSE` | Protects seeded default categories from deletion. |
+
+* **Table Constraints**:
+  * `UNIQUE (name, parent_id)` (`uq_accounting_category_name_parent`): Prevents duplicate sibling names.
+
+---
+
+### J. `accounting_recurring_transactions` Table
+Recurring bills, income schedules, transfers, and tracked subscriptions.
+
+| Column | Type | Constraints | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `PRIMARY KEY` | Rule ID. |
+| `account_id` | `INTEGER` | `NOT NULL, INDEX, FK (accounting_accounts.id)` | Primary/source account. |
+| `destination_account_id` | `INTEGER` | `NULLABLE, FK (accounting_accounts.id)` | Destination account for recurring transfers. |
+| `category_id` | `INTEGER` | `NULLABLE, FK (accounting_categories.id)` | Optional category. |
+| `name` | `VARCHAR(150)` | `NOT NULL` | Rule/subscription label. |
+| `expected_amount` | `NUMERIC(12, 2)` | `NOT NULL, >= 0.01` | Expected occurrence amount. |
+| `transaction_type` | `VARCHAR(20)` | `DEFAULT 'expense'` | Enum (`expense`, `income`, `transfer`). |
+| `frequency` | `VARCHAR(20)` | `DEFAULT 'monthly'` | Enum (`daily`, `weekly`, `bi_weekly`, `monthly`, `quarterly`, `semi_annually`, `annually`). |
+| `start_date` | `DATE` | `NOT NULL` | Schedule start date. |
+| `end_date` | `DATE` | `NULLABLE` | Optional stop date. |
+| `next_due_date` | `DATE` | `NOT NULL, INDEX` | Next unposted occurrence date. |
+| `day_of_month` | `INTEGER` | `NULLABLE (1–31)` | Anchor day for month-end clamping. |
+| `day_of_week` | `INTEGER` | `NULLABLE (0–6)` | Optional weekday anchor. |
+| `is_subscription` | `BOOLEAN` | `DEFAULT FALSE` | Enables subscription filtering & renewal alerts. |
+| `auto_post` | `BOOLEAN` | `DEFAULT FALSE` | Included in `/recurring/sync-due` auto-posting. |
+| `is_active` | `BOOLEAN` | `DEFAULT TRUE` | Soft-deactivation flag. |
+
+---
+
+### K. `accounting_transactions` Table
+Ledger entries for expenses, income, and same-currency account transfers.
+
+| Column | Type | Constraints | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `UUID` | `PRIMARY KEY` | Client-safe UUIDv4 identifier. |
+| `account_id` | `INTEGER` | `NOT NULL, INDEX, FK (accounting_accounts.id)` | Source account. |
+| `destination_account_id` | `INTEGER` | `NULLABLE, INDEX, FK (accounting_accounts.id)` | Destination account for transfers. |
+| `category_id` | `INTEGER` | `NULLABLE, INDEX, FK (accounting_categories.id)` | Category (forbidden on transfers). |
+| `recurring_rule_id` | `INTEGER` | `NULLABLE, INDEX, FK (accounting_recurring_transactions.id)` | Originating recurring rule, if any. |
+| `transaction_date` | `DATE` | `NOT NULL, INDEX` | Effective ledger date. |
+| `scheduled_date` | `DATE` | `NULLABLE` | Scheduled due date when generated from a recurring rule. |
+| `amount` | `NUMERIC(12, 2)` | `NOT NULL, >= 0.01` | Positive monetary amount. |
+| `transaction_type` | `VARCHAR(20)` | `NOT NULL, INDEX` | Enum (`expense`, `income`, `transfer`). |
+| `status` | `VARCHAR(20)` | `DEFAULT 'cleared', INDEX` | Enum (`pending`, `cleared`, `reconciled`). |
+| `payee` | `VARCHAR(150)` | `NOT NULL, INDEX` | Payee or transfer description. |
+| `notes` | `VARCHAR(500)` | `NULLABLE` | Optional notes. |
+| `created_at` | `DATETIME` | `DEFAULT UTC` | Audit timestamp. |
+
+* **Table Constraints & Indexes**:
+  * `UNIQUE (recurring_rule_id, scheduled_date)` (`uq_acct_tx_recurring_scheduled`): Enforces idempotent recurrence posting.
+  * `INDEX (account_id, transaction_date)` (`ix_acct_tx_account_date`) & `INDEX (category_id, transaction_date)` (`ix_acct_tx_category_date`).
+
+---
+
 ## 4. Key Design Decisions & Trade-Offs
 
 1. **Why `(ticker, country)` Compound Uniqueness?**
@@ -236,6 +355,13 @@ Forward management guidance ranges and outlook commentary announced during corpo
    * **Domain Separation**: Realized quarterly performance and Wall Street consensus live in `StockEarning`, while executive forward ranges live in `StockGuidance`. Because management guidance is a forward range and never reported by standard yfinance tables, `StockGuidance` is protected from automated feed overwrites.
    * **Non-Destructive Patching in `StockEarning`**: Automated background syncs from `yfinance` only update EPS fields (`eps_estimate`, `eps_reported`, `surprise_pct`) and will never nullify or overwrite top-line revenue fields (`rev_estimate`, `rev_reported`) populated by user entry or MCP agents.
    * **Human/Agent Override Lock (`is_verified`)**: If a record has `is_verified = TRUE`, the automated background synchronization engine skips modifying that record entirely, ensuring user-inspected data remains authoritative.
+
+9. **Personal Accounting Storage & Integrity Conventions**:
+   * **SQLite Foreign Keys Enforced**: `set_sqlite_pragma` enables `PRAGMA foreign_keys=ON` on every SQLite connection alongside WAL mode so all relational FKs across stock and accounting tables are actively enforced.
+   * **Lowercase Non-Native Enums**: Accounting enum columns use `sa.Enum(..., values_callable=_enum_values, native_enum=False)` to store stable lowercase string values (`"checking"`, `"credit_card"`, `"expense"`) in SQLite.
+   * **Positive-Debt Liability Sign Convention**: Liability accounts (`credit_card`, `loan`) store debt owed as positive numbers (`EXPENSE` increases balance, `INCOME` refunds and incoming `TRANSFER` payments decrease it), matching real-world card statements and simplifying utilization calculations.
+   * **Cleared vs. Available Balance**: `accounting_accounts.current_balance` persists only `cleared` and `reconciled` mutations atomically; `pending` transactions are summed on read into `available_balance`.
+   * **Idempotent Recurrence**: `uq_acct_tx_recurring_scheduled` guarantees a recurring rule cannot double-post the same scheduled occurrence.
 
 ---
 

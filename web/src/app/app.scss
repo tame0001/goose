@@ -19,6 +19,8 @@
   font-weight: 700;
   font-size: 1.25rem;
   color: var(--mat-sys-primary, #0284c7);
+  text-decoration: none;
+  border-radius: 6px;
 
   .brand-emoji {
     font-size: 1.5rem;
@@ -33,6 +35,11 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
+
+  .active-nav-link {
+    background-color: var(--mat-sys-secondary-container, #e0f2fe);
+    color: var(--mat-sys-on-secondary-container, #0369a1);
+  }
 }
 
 .main-content {

@@ -1,0 +1,256 @@
+<section class="accounts-page" aria-labelledby="accounts-heading">
+  <div class="toolbar-row">
+    <h2 id="accounts-heading" class="section-heading">Accounts</h2>
+
+    <div class="toolbar-actions">
+      <mat-slide-toggle [checked]="includeInactive()" (change)="onToggleInactive($event.checked)">
+        Show inactive
+      </mat-slide-toggle>
+
+      @if (!loading() && !hasCategories()) {
+        <button
+          type="button"
+          mat-stroked-button
+          [disabled]="seedingCategories()"
+          (click)="seedDefaultCategories()"
+        >
+          <mat-icon>category</mat-icon>
+          <span>{{ seedingCategories() ? 'Seeding...' : 'Seed Default Categories' }}</span>
+        </button>
+      }
+
+      <button type="button" mat-flat-button (click)="openCreateDialog()">
+        <mat-icon>add</mat-icon>
+        <span>Add Account</span>
+      </button>
+    </div>
+  </div>
+
+  @if (errorMessage(); as error) {
+    <mat-card class="status-card error-card" appearance="outlined" role="alert">
+      <mat-card-content>
+        <mat-icon aria-hidden="true">error</mat-icon>
+        <span>{{ error }}</span>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (currencySummaries().length > 0) {
+    <div class="summary-grid" aria-label="Balances by currency">
+      @for (summary of currencySummaries(); track summary.currency) {
+        <mat-card class="summary-card" appearance="outlined">
+          <mat-card-header>
+            <mat-card-title>{{ summary.currency }} Summary</mat-card-title>
+          </mat-card-header>
+          <mat-card-content class="summary-metrics">
+            <div class="metric">
+              <span class="metric-label">Liquid Cash</span>
+              <span class="metric-value asset-text">
+                {{ summary.liquidCash | currency: summary.currency : 'symbol' : '1.2-2' }}
+              </span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Liability Debt</span>
+              <span class="metric-value liability-text">
+                {{ summary.liabilityDebt | currency: summary.currency : 'symbol' : '1.2-2' }}
+              </span>
+            </div>
+          </mat-card-content>
+        </mat-card>
+      }
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="loading-state" role="status" aria-live="polite">
+      <mat-spinner diameter="32"></mat-spinner>
+      <span>Loading accounts...</span>
+    </div>
+  } @else if (accounts().length === 0) {
+    <mat-card class="empty-card" appearance="outlined">
+      <mat-card-content>
+        <mat-icon class="empty-icon" aria-hidden="true">account_balance</mat-icon>
+        <p class="empty-title">No accounts yet</p>
+        <p class="empty-subtitle">
+          Add a checking, savings, or credit card account to start tracking cash flow.
+        </p>
+        <button type="button" mat-flat-button (click)="openCreateDialog()">
+          <mat-icon>add</mat-icon>
+          <span>Add Your First Account</span>
+        </button>
+      </mat-card-content>
+    </mat-card>
+  } @else {
+    <div class="accounts-grid">
+      @for (account of accounts(); track account.id) {
+        <mat-card
+          class="account-card"
+          [class.inactive-card]="!account.is_active"
+          appearance="outlined"
+        >
+          <mat-card-header>
+            <div class="account-header-text">
+              <mat-card-title>{{ account.name }}</mat-card-title>
+              <mat-card-subtitle>
+                {{ accountTypeLabel(account.account_type) }}
+                @if (account.institution_name) {
+                  · {{ account.institution_name }}
+                }
+                @if (account.account_number_last4) {
+                  · •••• {{ account.account_number_last4 }}
+                }
+              </mat-card-subtitle>
+            </div>
+            <mat-chip-set aria-label="Account badges">
+              <mat-chip>{{ account.currency }}</mat-chip>
+              @if (!account.is_active) {
+                <mat-chip>Inactive</mat-chip>
+              }
+            </mat-chip-set>
+          </mat-card-header>
+
+          <mat-card-content class="account-balances">
+            <div class="balance-row">
+              <span class="balance-label">
+                {{ isLiability(account.account_type) ? 'Current Debt' : 'Current Balance' }}
+              </span>
+              <span
+                class="balance-amount"
+                [class.liability-text]="isLiability(account.account_type)"
+              >
+                {{ account.current_balance | currency: account.currency : 'symbol' : '1.2-2' }}
+              </span>
+            </div>
+
+            @if (hasPendingDelta(account)) {
+              <div class="balance-row pending-row">
+                <span class="balance-label">Available (incl. pending)</span>
+                <span class="balance-subamount">
+                  {{ account.available_balance | currency: account.currency : 'symbol' : '1.2-2' }}
+                </span>
+              </div>
+            }
+
+            @if (!isLiability(account.account_type)) {
+              <div class="balance-row">
+                <span class="balance-label">Safety Buffer</span>
+                <span class="balance-subamount">
+                  {{ account.safety_buffer | currency: account.currency : 'symbol' : '1.2-2' }}
+                </span>
+              </div>
+            }
+
+            @if (account.credit_card_profile; as profile) {
+              <div class="cycle-note">
+                Closes day {{ profile.statement_close_day }} · Due day
+                {{ profile.payment_due_day }} · {{ strategyLabel(profile.payment_strategy) }}
+              </div>
+            }
+          </mat-card-content>
+
+          <mat-card-actions align="end">
+            @if (account.account_type === 'credit_card') {
+              <button type="button" mat-button (click)="openCreditCardProfileDialog(account)">
+                <mat-icon>credit_card</mat-icon>
+                <span>Card Cycle</span>
+              </button>
+            }
+            <button type="button" mat-button (click)="openEditDialog(account)">
+              <mat-icon>edit</mat-icon>
+              <span>Edit</span>
+            </button>
+            @if (account.is_active) {
+              <button type="button" mat-button (click)="deactivateAccount(account)">
+                <mat-icon>block</mat-icon>
+                <span>Deactivate</span>
+              </button>
+            } @else {
+              <button type="button" mat-button (click)="reactivateAccount(account)">
+                <mat-icon>restore</mat-icon>
+                <span>Reactivate</span>
+              </button>
+            }
+          </mat-card-actions>
+        </mat-card>
+      }
+    </div>
+  }
+
+  @if (!loading() && creditCardBills().length > 0) {
+    <div class="bills-section">
+      <div class="toolbar-row">
+        <h3 class="subsection-heading">Credit Card Bill Projections</h3>
+        <mat-slide-toggle
+          [checked]="includeDiscretionaryEstimate()"
+          (change)="onToggleDiscretionary($event.checked)"
+        >
+          Include discretionary estimate
+        </mat-slide-toggle>
+      </div>
+
+      <div class="bills-grid">
+        @for (card of creditCardBills(); track card.account_id) {
+          <mat-card appearance="outlined" class="bill-card">
+            <mat-card-header>
+              <mat-card-title>{{ card.account_name }}</mat-card-title>
+              <mat-card-subtitle>
+                {{ strategyLabel(card.payment_strategy) }}
+                @if (card.payment_account_name) {
+                  · Paid from {{ card.payment_account_name }}
+                }
+              </mat-card-subtitle>
+            </mat-card-header>
+            <mat-card-content class="bill-content">
+              @if (card.credit_limit !== null && card.utilization_pct !== null) {
+                <div class="util-block">
+                  <div class="balance-row">
+                    <span class="balance-label">
+                      Utilization ({{ card.utilization_pct | number: '1.0-1' }}%)
+                      @if (card.is_high_utilization) {
+                        <span class="util-badge">High (&ge;30%)</span>
+                      }
+                    </span>
+                    <span class="balance-subamount">
+                      {{ card.current_balance | currency: card.currency : 'symbol' : '1.2-2' }} /
+                      {{ card.credit_limit | currency: card.currency : 'symbol' : '1.2-2' }}
+                    </span>
+                  </div>
+                  <mat-progress-bar
+                    mode="determinate"
+                    [value]="clampUtilization(card.utilization_pct)"
+                    [attr.aria-label]="card.account_name + ' credit utilization'"
+                  ></mat-progress-bar>
+                </div>
+              }
+
+              @for (bill of card.bills; track bill.cycle_status + bill.statement_close_date) {
+                <div class="cycle-box">
+                  <div class="balance-row">
+                    <span class="cycle-title">
+                      {{ bill.cycle_status === 'closed' ? 'Closed Statement' : 'Open Cycle' }}
+                    </span>
+                    <span class="bill-due">
+                      Due {{ bill.payment_due_date | date: 'mediumDate' : 'UTC' }}
+                    </span>
+                  </div>
+                  <div class="cycle-dates">
+                    {{ bill.statement_start_date | date: 'mediumDate' : 'UTC' }} –
+                    {{ bill.statement_close_date | date: 'mediumDate' : 'UTC' }}
+                  </div>
+                  <div class="balance-row">
+                    <span class="balance-label">Projected Payment</span>
+                    <span class="balance-amount liability-text">
+                      {{
+                        bill.projected_payment_amount | currency: card.currency : 'symbol' : '1.2-2'
+                      }}
+                    </span>
+                  </div>
+                </div>
+              }
+            </mat-card-content>
+          </mat-card>
+        }
+      </div>
+    </div>
+  }
+</section>

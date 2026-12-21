@@ -1,0 +1,45 @@
+<h2 mat-dialog-title>Post "{{ data.name }}"</h2>
+
+<form [formGroup]="form" (ngSubmit)="onSubmit()">
+  <mat-dialog-content class="dialog-fields">
+    <p class="dialog-hint">
+      Scheduled for {{ data.scheduledDate }} · Expected {{ data.currency }}
+      {{ data.expectedAmount }}
+    </p>
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Amount ({{ data.currency }})</mat-label>
+      <input matInput formControlName="amount_override" inputmode="decimal" />
+      <mat-hint>Override for variable bills</mat-hint>
+      @if (form.controls.amount_override.hasError('positiveAmount')) {
+        <mat-error>Enter a positive amount (max 2 decimals)</mat-error>
+      }
+    </mat-form-field>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Transaction Date</mat-label>
+        <input matInput type="date" formControlName="transaction_date" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Status</mat-label>
+        <mat-select formControlName="status">
+          @for (opt of statusOptions; track opt.value) {
+            <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Notes</mat-label>
+      <textarea matInput formControlName="notes" rows="2" placeholder="Optional memo"></textarea>
+    </mat-form-field>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end">
+    <button type="button" mat-button (click)="onCancel()">Cancel</button>
+    <button type="submit" mat-flat-button [disabled]="form.invalid">Post Transaction</button>
+  </mat-dialog-actions>
+</form>

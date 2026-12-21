@@ -1,0 +1,304 @@
+<section class="analytics-page" aria-labelledby="analytics-heading">
+  <div class="toolbar-row">
+    <h2 id="analytics-heading" class="section-heading">Analytics &amp; Budgets</h2>
+  </div>
+
+  <mat-card class="filter-card" appearance="outlined">
+    <mat-card-content class="controls-bar">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Period</mat-label>
+        <mat-select [value]="periodPreset()" (selectionChange)="onPeriodChange($event.value)">
+          <mat-option value="this_month">This Month</mat-option>
+          <mat-option value="last_month">Last Month</mat-option>
+          <mat-option value="ytd">Year to Date</mat-option>
+          <mat-option value="custom">Custom Range</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      @if (periodPreset() === 'custom') {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Start Date</mat-label>
+          <input
+            matInput
+            type="date"
+            [value]="customStartDate()"
+            (input)="customStartDate.set($any($event.target).value)"
+          />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>End Date</mat-label>
+          <input
+            matInput
+            type="date"
+            [value]="customEndDate()"
+            (input)="customEndDate.set($any($event.target).value)"
+          />
+        </mat-form-field>
+
+        <button type="button" mat-stroked-button (click)="loadAnalytics()">Apply</button>
+      }
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Currency</mat-label>
+        <mat-select [value]="selectedCurrency()" (selectionChange)="onCurrencyChange($event.value)">
+          @for (curr of currencyOptions; track curr) {
+            <mat-option [value]="curr">{{ curr }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-slide-toggle [checked]="rollupToParent()" (change)="onRollupChange($event.checked)">
+        Roll up to parent
+      </mat-slide-toggle>
+
+      <mat-slide-toggle
+        [checked]="includePending()"
+        (change)="onIncludePendingChange($event.checked)"
+      >
+        Include pending
+      </mat-slide-toggle>
+    </mat-card-content>
+  </mat-card>
+
+  @if (errorMessage(); as error) {
+    <mat-card class="error-card" appearance="outlined" role="alert">
+      <mat-card-content>
+        <mat-icon aria-hidden="true">error</mat-icon>
+        <span>{{ error }}</span>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (loading()) {
+    <div class="loading-state" role="status" aria-live="polite">
+      <mat-spinner diameter="32"></mat-spinner>
+      <span>Loading analytics...</span>
+    </div>
+  } @else {
+    @if (pacing(); as p) {
+      <div class="kpi-grid" aria-label="Spend pacing summary">
+        <mat-card appearance="outlined" class="kpi-card">
+          <mat-card-content>
+            <span class="kpi-label">Month-to-Date Spend</span>
+            <span class="kpi-value">
+              {{ p.current_spend | currency: p.currency : 'symbol' : '1.2-2' }}
+            </span>
+            <span class="kpi-sub">
+              vs {{ p.prior_spend | currency: p.currency : 'symbol' : '1.2-2' }} prior month
+            </span>
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card appearance="outlined" class="kpi-card">
+          <mat-card-content>
+            <span class="kpi-label">Pacing Delta</span>
+            <span class="kpi-value" [class.over-text]="deltaSign(p.delta_amount) === '+'">
+              {{ deltaSign(p.delta_amount)
+              }}{{ p.delta_amount | currency: p.currency : 'symbol' : '1.2-2' }}
+            </span>
+            <span class="kpi-sub">
+              @if (p.delta_pct !== null) {
+                {{ p.delta_pct | number: '1.0-1' }}% vs prior period
+              } @else {
+                No prior period spend
+              }
+            </span>
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card appearance="outlined" class="kpi-card">
+          <mat-card-content>
+            <span class="kpi-label">Daily Average</span>
+            <span class="kpi-value">
+              {{ p.daily_average_current | currency: p.currency : 'symbol' : '1.2-2' }}
+            </span>
+            <span class="kpi-sub">As of {{ p.current_period_end }}</span>
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card appearance="outlined" class="kpi-card">
+          <mat-card-content>
+            <span class="kpi-label">Projected Month-End</span>
+            <span class="kpi-value">
+              {{ p.projected_month_end_spend | currency: p.currency : 'symbol' : '1.2-2' }}
+            </span>
+            <span class="kpi-sub">Linear run-rate</span>
+          </mat-card-content>
+        </mat-card>
+      </div>
+    }
+
+    <div class="panels-grid">
+      <mat-card appearance="outlined" class="panel-card">
+        <mat-card-header>
+          <mat-card-title>Expense Breakdown</mat-card-title>
+          @if (categorySummary(); as summary) {
+            <mat-card-subtitle>
+              {{ summary.start_date }} to {{ summary.end_date }} ·
+              {{ summary.total_amount | currency: summary.currency : 'symbol' : '1.2-2' }}
+              ({{ summary.transaction_count }} tx)
+            </mat-card-subtitle>
+          }
+        </mat-card-header>
+        <mat-card-content class="list-stack">
+          @if (categorySummary(); as summary) {
+            @if (summary.items.length === 0) {
+              <p class="empty-note">No expenses in this period for {{ summary.currency }}.</p>
+            } @else {
+              @for (item of summary.items; track item.category_id ?? item.category_name) {
+                <div class="bar-item">
+                  <div class="bar-header">
+                    <span class="bar-title">
+                      @if (item.parent_name) {
+                        {{ item.parent_name }} ›
+                      }
+                      {{ item.category_name }}
+                      <span class="tx-count">({{ item.transaction_count }})</span>
+                    </span>
+                    <span class="bar-amount">
+                      {{ item.total_amount | currency: summary.currency : 'symbol' : '1.2-2' }}
+                      <span class="share-text">{{ item.share_pct | number: '1.0-1' }}%</span>
+                    </span>
+                  </div>
+                  <mat-progress-bar
+                    mode="determinate"
+                    [value]="clampProgress(item.share_pct)"
+                    [attr.aria-label]="item.category_name + ' share ' + item.share_pct + '%'"
+                  ></mat-progress-bar>
+                </div>
+              }
+            }
+          }
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card appearance="outlined" class="panel-card">
+        <mat-card-header class="budget-header">
+          <div>
+            <mat-card-title>Monthly Budgets ({{ budgetMonth() }})</mat-card-title>
+            @if (budgetStatus(); as b) {
+              <mat-card-subtitle>
+                {{ b.total_spent | currency: b.currency : 'symbol' : '1.2-2' }} of
+                {{ b.total_budget | currency: b.currency : 'symbol' : '1.2-2' }} spent ·
+                {{ b.total_remaining | currency: b.currency : 'symbol' : '1.2-2' }} left
+              </mat-card-subtitle>
+            }
+          </div>
+          <button
+            type="button"
+            mat-stroked-button
+            [disabled]="expenseCategories().length === 0"
+            (click)="openBudgetDialog()"
+          >
+            <mat-icon>add</mat-icon>
+            <span>Set Budget</span>
+          </button>
+        </mat-card-header>
+        <mat-card-content class="list-stack">
+          @if (budgetStatus(); as b) {
+            @if (b.items.length === 0) {
+              <p class="empty-note">
+                No monthly budgets configured yet. Click Set Budget to add a target.
+              </p>
+            } @else {
+              @for (item of b.items; track item.category_id) {
+                <div class="bar-item">
+                  <div class="bar-header">
+                    <span class="bar-title">
+                      {{ item.category_name }}
+                      <span
+                        class="alert-badge"
+                        [class.alert-ok]="item.status === 'ok'"
+                        [class.alert-warning]="item.status === 'warning'"
+                        [class.alert-high]="item.status === 'high'"
+                        [class.alert-exceeded]="item.status === 'exceeded'"
+                      >
+                        {{ alertLabel(item.status) }}
+                      </span>
+                    </span>
+                    <span class="budget-right">
+                      <span class="bar-amount">
+                        {{ item.actual_spent | currency: b.currency : 'symbol' : '1.2-2' }} /
+                        {{ item.monthly_budget | currency: b.currency : 'symbol' : '1.2-2' }}
+                      </span>
+                      <button
+                        type="button"
+                        mat-icon-button
+                        [attr.aria-label]="'Edit budget for ' + item.category_name"
+                        (click)="openBudgetDialog(item)"
+                      >
+                        <mat-icon>edit</mat-icon>
+                      </button>
+                    </span>
+                  </div>
+                  <mat-progress-bar
+                    mode="determinate"
+                    [value]="clampProgress(item.utilization_pct)"
+                    [attr.aria-label]="item.category_name + ' budget utilization'"
+                  ></mat-progress-bar>
+                </div>
+              }
+            }
+          }
+        </mat-card-content>
+      </mat-card>
+    </div>
+
+    <mat-card appearance="outlined" class="trend-card">
+      <mat-card-header>
+        <mat-card-title>Income vs. Expense Trend</mat-card-title>
+        <mat-card-subtitle>{{ selectedCurrency() }} · Excludes transfers</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (trendPoints().length === 0) {
+          <p class="empty-note">No income or expense activity recorded yet.</p>
+        } @else {
+          <div class="table-scroll-container">
+            <table mat-table [dataSource]="trendPoints()" class="trend-table">
+              <ng-container matColumnDef="month">
+                <th mat-header-cell *matHeaderCellDef>Month</th>
+                <td mat-cell *matCellDef="let row">{{ row.month }}</td>
+              </ng-container>
+
+              <ng-container matColumnDef="income">
+                <th mat-header-cell *matHeaderCellDef class="num-col">Income</th>
+                <td mat-cell *matCellDef="let row" class="num-col income-text">
+                  {{ row.total_income | currency: selectedCurrency() : 'symbol' : '1.2-2' }}
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="expense">
+                <th mat-header-cell *matHeaderCellDef class="num-col">Expense</th>
+                <td mat-cell *matCellDef="let row" class="num-col over-text">
+                  {{ row.total_expense | currency: selectedCurrency() : 'symbol' : '1.2-2' }}
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="net">
+                <th mat-header-cell *matHeaderCellDef class="num-col">Net Cash Flow</th>
+                <td mat-cell *matCellDef="let row" class="num-col">
+                  {{ row.net_cash_flow | currency: selectedCurrency() : 'symbol' : '1.2-2' }}
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="savingsRate">
+                <th mat-header-cell *matHeaderCellDef class="num-col">Savings Rate</th>
+                <td mat-cell *matCellDef="let row" class="num-col">
+                  @if (row.savings_rate_pct !== null) {
+                    {{ row.savings_rate_pct | number: '1.0-1' }}%
+                  } @else {
+                    —
+                  }
+                </td>
+              </ng-container>
+
+              <tr mat-header-row *matHeaderRowDef="trendColumns"></tr>
+              <tr mat-row *matRowDef="let row; columns: trendColumns"></tr>
+            </table>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+</section>

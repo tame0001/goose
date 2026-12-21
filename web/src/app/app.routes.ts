@@ -8,5 +8,10 @@ export const routes: Routes = [
         (m) => m.StockCreateComponent,
       ),
   },
-  { path: '', redirectTo: 'stock/new', pathMatch: 'full' },
+  {
+    path: 'accounting',
+    loadChildren: () =>
+      import('./features/accounting/accounting.routes').then((m) => m.accountingRoutes),
+  },
+  { path: '', redirectTo: 'accounting/overview', pathMatch: 'full' },
 ];

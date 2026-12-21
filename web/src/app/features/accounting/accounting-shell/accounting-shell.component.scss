@@ -1,0 +1,43 @@
+@use '../../../../mixins' as *;
+
+.accounting-shell {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 2.5rem;
+
+  @include mobile {
+    padding: 1rem 0.75rem 2rem;
+  }
+}
+
+.shell-header {
+  margin-bottom: 1rem;
+}
+
+.shell-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+}
+
+.shell-subtitle {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.shell-tabs {
+  margin-bottom: 1.5rem;
+}
+
+.tab-icon {
+  margin-right: 0.4rem;
+  font-size: 1.15rem;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.shell-panel {
+  display: block;
+}

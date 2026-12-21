@@ -1,0 +1,32 @@
+@use '../../../../../mixins' as *;
+
+.dialog-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 380px;
+  padding-top: 0.25rem;
+
+  @include mobile {
+    min-width: 0;
+  }
+}
+
+.dialog-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.field-row {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.flex-1 {
+  flex: 1;
+}
+
+.full-width {
+  width: 100%;
+}

@@ -32,6 +32,8 @@ This document defines the REST API contract for the **Goose** platform. The API 
 
 ## 3. Endpoints Summary
 
+### 3A. Stock Tracking (`/api/v1/stocks`)
+
 | Method | Path | Summary | Response Model |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/stocks` | List all tracked stocks with latest cached price & changes | `list[StockResponse]` |
@@ -40,6 +42,49 @@ This document defines the REST API contract for the **Goose** platform. The API 
 | `POST` | `/api/v1/stocks/sync` | Incrementally sync daily prices & dividends | `StockSyncSummary` |
 | `GET` | `/api/v1/stocks/{identifier}/prices` | Retrieve daily historical OHLCV prices | `list[StockPriceResponse]` |
 | `GET` | `/api/v1/stocks/{identifier}/dividends` | Retrieve discrete cash dividend payouts | `list[StockDividendResponse]` |
+
+### 3B. Personal Accounting (`/api/v1/accounting`)
+
+Detailed domain rules and specifications live in [**Personal Accounting Specification (`docs/PERSONAL_ACCOUNTING_SPECIFICATION.md`)**](PERSONAL_ACCOUNTING_SPECIFICATION.md).
+
+| Domain | Method | Path | Summary | Response Model |
+| :--- | :--- | :--- | :--- | :--- |
+| Accounts | `GET` | `/api/v1/accounting/accounts` | List accounts (`include_inactive`, `account_type`, `currency`) | `list[AccountResponse]` |
+| Accounts | `POST` | `/api/v1/accounting/accounts` | Create an account | `AccountResponse` (201) |
+| Accounts | `GET` | `/api/v1/accounting/accounts/{account_id}` | Get account with computed `available_balance` and card profile | `AccountResponse` |
+| Accounts | `PATCH` | `/api/v1/accounting/accounts/{account_id}` | Update name, institution, last4, `safety_buffer`, or active flag | `AccountResponse` |
+| Accounts | `DELETE` | `/api/v1/accounting/accounts/{account_id}` | Soft-deactivate an account | `AccountResponse` |
+| Accounts | `PUT` | `/api/v1/accounting/accounts/{account_id}/credit-card-profile` | Create or update billing-cycle & payment strategy profile | `CreditCardProfileResponse` |
+| Categories | `GET` | `/api/v1/accounting/categories` | List categories as 2-level tree or flat list | `list[CategoryResponse]` |
+| Categories | `POST` | `/api/v1/accounting/categories` | Create a category or subcategory | `CategoryResponse` (201) |
+| Categories | `POST` | `/api/v1/accounting/categories/seed-defaults` | Idempotently seed 8 default category groups | `list[CategoryResponse]` |
+| Categories | `PATCH` | `/api/v1/accounting/categories/{category_id}` | Update category metadata or `monthly_budget` | `CategoryResponse` |
+| Categories | `DELETE` | `/api/v1/accounting/categories/{category_id}` | Delete non-system, unreferenced leaf category | `204 No Content` |
+| Transactions | `GET` | `/api/v1/accounting/transactions` | List/filter ledger entries (`search`, date, account, category, paging) | `list[TransactionResponse]` |
+| Transactions | `POST` | `/api/v1/accounting/transactions` | Record transaction & atomically update cleared balance(s) | `TransactionResponse` (201) |
+| Transactions | `GET` | `/api/v1/accounting/transactions/{transaction_id}` | Retrieve transaction by UUID | `TransactionResponse` |
+| Transactions | `PATCH` | `/api/v1/accounting/transactions/{transaction_id}` | Update transaction & atomically reconcile balance deltas | `TransactionResponse` |
+| Transactions | `DELETE` | `/api/v1/accounting/transactions/{transaction_id}` | Delete transaction & revert cleared balance delta | `204 No Content` |
+| Analytics | `GET` | `/api/v1/accounting/analytics/category-summary` | Per-currency spend/income breakdown with optional parent rollup | `list[CategorySummaryResponse]` |
+| Analytics | `GET` | `/api/v1/accounting/analytics/monthly-breakdown` | Continuous monthly income, expense, net cash flow, savings rate | `list[MonthlyBreakdownResponse]` |
+| Analytics | `GET` | `/api/v1/accounting/analytics/budget-status` | Monthly budget utilization & alert thresholds (`ok`/`warning`/`high`/`exceeded`) | `BudgetStatusResponse` |
+| Analytics | `GET` | `/api/v1/accounting/analytics/pacing` | Current- vs. prior-month cumulative spend pacing (month-end clamped) | `list[PacingResponse]` |
+| Recurring | `GET` | `/api/v1/accounting/recurring` | List recurring rules & subscriptions with MEC and annual cost | `list[RecurringResponse]` |
+| Recurring | `POST` | `/api/v1/accounting/recurring` | Create recurring rule or subscription | `RecurringResponse` (201) |
+| Recurring | `PATCH` | `/api/v1/accounting/recurring/{rule_id}` | Partially update recurring rule | `RecurringResponse` |
+| Recurring | `DELETE` | `/api/v1/accounting/recurring/{rule_id}` | Soft-deactivate recurring rule | `RecurringResponse` |
+| Recurring | `POST` | `/api/v1/accounting/recurring/{rule_id}/post-now` | Idempotently post one occurrence with optional overrides | `TransactionResponse` (201) |
+| Recurring | `POST` | `/api/v1/accounting/recurring/sync-due` | Idempotently auto-post all due `auto_post=True` occurrences | `RecurringSyncSummary` |
+| Recurring | `GET` | `/api/v1/accounting/recurring/upcoming` | Upcoming scheduled occurrences & 7-day renewal alerts | `list[UpcomingOccurrence]` |
+| Projections | `GET` | `/api/v1/accounting/projections/credit-card-bills` | Closed unpaid & open-cycle projected card payments + utilization | `list[CreditCardBillProjection]` |
+| Projections | `GET` | `/api/v1/accounting/projections/cash-flow` | Daily checking/depository balance simulation (`days` 1–180) | `CashFlowForecastResponse` |
+| Projections | `GET` | `/api/v1/accounting/projections/liquidity-summary` | Per-currency liquid cash, card debt, 30d trough, safe-to-spend, risk counts | `LiquiditySummaryResponse` |
+
+#### Personal Accounting API Highlights
+* **Atomic Ledger & Pending Balances:** Only `cleared` and `reconciled` entries mutate persisted `Account.current_balance`. `pending` entries are reflected dynamically in `AccountResponse.available_balance` and used as the starting balance for cash-flow forecasts.
+* **Domain Guards:** Inactive accounts cannot accept new transactions (`422`), transfers require matching currencies, `category_type` must match `transaction_type` (`expense` or `income`), and categories referenced by transactions or subcategories return `409 Conflict` on delete.
+* **Idempotent Recurrence:** Posting via `/post-now` or `/sync-due` enforces uniqueness on `(recurring_rule_id, scheduled_date)`, with month-end clamping for billing/due days `29–31`.
+* **Double-Count Prevention:** Closed credit card statements subtract post-close transfer payments; checking cash-flow simulation skips outgoing recurring transfers targeting credit cards linked via `CreditCardProfile.payment_account_id`.
 
 ---
 
@@ -267,10 +312,17 @@ All request and response models are maintained in the [`shared/shared/schemas/`]
 
 ```
 shared/shared/schemas/
-├── stock.py       # StockBaseSchema, StockCreateRequest, StockResponse
-├── price.py       # StockPriceResponse, StockChangeResponse, StockEarningResponse
-├── dividend.py    # StockDividendResponse, StockDividendCreate
-└── sync.py        # StockSyncResult, StockSyncSummary
+├── accounting/
+│   ├── account.py     # Account* and CreditCardProfile* schemas
+│   ├── analytics.py   # CategorySummary*, MonthlyBreakdown*, BudgetStatus*, Pacing*
+│   ├── category.py    # Category* schemas
+│   ├── projection.py  # CreditCardBillProjection, CashFlowForecast*, LiquiditySummary*
+│   ├── recurring.py   # Recurring*, UpcomingOccurrence
+│   └── transaction.py # Transaction* schemas
+├── stock.py           # StockBaseSchema, StockCreateRequest, StockResponse
+├── price.py           # StockPriceResponse, StockChangeResponse, StockEarningResponse
+├── dividend.py        # StockDividendResponse, StockDividendCreate
+└── sync.py            # StockSyncResult, StockSyncSummary
 ```
 
 ---
