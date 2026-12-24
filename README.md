@@ -22,6 +22,9 @@
 * **Multi-Currency FX Tracking (USD ↔ THB):** View net worth in a unified base currency while separating investment returns from FX fluctuations.
 * **Portfolio Rebalancing Guide:** Set target allocations (market/sector weights) and see where to deploy new savings to stay balanced.
 * **Tax Calculation (US & Thailand):** Estimate and track investment tax obligations across US and Thai rules (dividend withholding, tax credits, capital gains).
+* **Frontend Redesign (Google Stitch):** Redesign the Angular web interface (`web/`) using Google Stitch.
+* **Automated OpenAPI Contract Generation:** Export `openapi.json` from FastAPI to auto-generate TypeScript interfaces for Angular (`openapi-typescript`) and Kotlin/Retrofit models for a future Android app.
+* **Test Scheme Redesign (Backend & Frontend):** Review and redesign the test suites across `backend/` (e.g., migrating from `unittest` to `pytest`) and `web/` (Vitest).
 
 ---
 
