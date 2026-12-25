@@ -1,0 +1,15 @@
+- Main dashboard should have add transaction button
+- Cash flow projection should be a graph
+- Still unsure about account safety buffer 
+- Safety buffer for checking/saving account is the minimum number that won't be charge a fee
+- The safety buffer might be a cap for credit card 
+- Checking/saving account might have a interest rate with history log
+- Credit card account should have interest rate and credit line
+- Each account should have option for notes
+- Credit card might have annual fee with billing cycle
+- Credit card should have note for point/perks
+- Income/expense account should have panels to edit
+- Use currrency symbols rather than texts
+- Add datepicker
+- Date format change to dd/mm/yyyy
+- Credit card create payment transaction

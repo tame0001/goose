@@ -24,7 +24,6 @@ class CreditCardCycleBill(BaseModel):
     refunds_and_credits: Decimal
     payments_applied: Decimal
     upcoming_recurring_charges: Decimal
-    discretionary_estimate: Decimal
     statement_balance: Decimal
     projected_payment_amount: Decimal
 

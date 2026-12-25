@@ -3,28 +3,11 @@
 .accounting-shell {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 1.5rem 1.25rem 2.5rem;
+  padding: 0.75rem 1.25rem 2.5rem;
 
   @include mobile {
-    padding: 1rem 0.75rem 2rem;
+    padding: 0.5rem 0.75rem 2rem;
   }
-}
-
-.shell-header {
-  margin-bottom: 1rem;
-}
-
-.shell-title {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 600;
-  color: var(--mat-sys-on-surface);
-}
-
-.shell-subtitle {
-  margin: 0.25rem 0 0;
-  font-size: 0.9rem;
-  color: var(--mat-sys-on-surface-variant);
 }
 
 .shell-tabs {

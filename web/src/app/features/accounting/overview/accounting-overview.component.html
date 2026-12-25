@@ -1,14 +1,9 @@
 <section class="overview-page">
   <div class="toolbar-row">
-    <div>
-      <h2 class="section-heading">Cash Flow &amp; Liquidity</h2>
-      <p class="section-subtitle">
-        30-day safety outlook, projected checking balance, and upcoming obligations.
-      </p>
-    </div>
+    <h2 class="section-heading">Cash Flow &amp; Liquidity</h2>
 
-    <div class="toolbar-actions">
-      @if (currencyOptions().length > 1) {
+    @if (currencyOptions().length > 1) {
+      <div class="toolbar-actions">
         <mat-form-field appearance="outline" subscriptSizing="dynamic" class="compact-field">
           <mat-label>Currency</mat-label>
           <mat-select
@@ -20,15 +15,8 @@
             }
           </mat-select>
         </mat-form-field>
-      }
-
-      <mat-slide-toggle
-        [checked]="includeDiscretionaryCc()"
-        (change)="onToggleDiscretionary($event.checked)"
-      >
-        Include discretionary CC
-      </mat-slide-toggle>
-    </div>
+      </div>
+    }
   </div>
 
   @if (errorMessage()) {

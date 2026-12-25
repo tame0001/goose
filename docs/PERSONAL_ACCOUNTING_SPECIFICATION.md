@@ -152,7 +152,6 @@ Payment Due Date (e.g., May 10)  ───────────────�
   2. **Active In-Progress Cycles (`Today <= StatementEnd`)**:
      - Current posted charges in `[StatementStart, Today]`
      - PLUS upcoming active recurring rules on the card scheduled in `(Today, StatementEnd]`
-     - PLUS optional historical discretionary daily run-rate (`include_discretionary_estimate: bool = False`, opt-in so default projections remain deterministic)
      - Apply `payment_strategy` cap/rule to determine `projected_payment_amount` on the corresponding `payment_due_date`.
 - **Debt & Utilization Warning**: Flag when card `current_balance / credit_limit >= 0.30` (30% utilization threshold).
 
@@ -492,7 +491,7 @@ Given a Credit Card account $C$ with `CreditCardProfile` and target forecast win
      $$\text{PostedToDate} = \sum_{t \in [StatementStart, Today]} \text{charges}(t) - \text{credits}(t)$$
      $$\text{ScheduledRecurring} = \sum_{\substack{r \in \text{Recurring}(C) \\ Today < r.date \le StatementEnd}} r.\text{expected\_amount}$$
      $$\text{DiscretionaryEst} = \text{avg\_daily\_non\_recurring} \times (StatementEnd - Today).\text{days} \quad (\text{only if opt-in})$$
-     $$\text{ProjectedStatementBalance} = \max\left(0,\ \text{PostedToDate} + \text{ScheduledRecurring} + \text{DiscretionaryEst}\right)$$
+     $$\text{ProjectedStatementBalance} = \max\left(0,\ \text{PostedToDate} + \text{ScheduledRecurring}\right)$$
 4. **Apply `payment_strategy`**:
    - `FULL_STATEMENT_BALANCE`: `projected_payment = balance`
    - `FIXED_AMOUNT`: `projected_payment = min(balance, fixed_payment_amount)`
@@ -500,7 +499,7 @@ Given a Credit Card account $C$ with `CreditCardProfile` and target forecast win
 5. Queue projected outflow on `payment_account_id` on date $D$ if `projected_payment > 0`.
 
 ### 4.3 Checking Account Cash Flow Simulation
-Inputs: `account_id`, `days` (default `60`, max `180`), `include_discretionary_cc: bool = False`.
+Inputs: `account_id`, `days` (default `60`, max `180`).
 1. Compute `starting_available_balance` = `account.current_balance` adjusted for any `PENDING` transactions on the account.
 2. Build `daily_events: dict[datetime.date, list[ProjectedEvent]]` across $[Today, Today + N]$:
    - Add upcoming active `RecurringTransaction` occurrences for this account (skipping any `(rule.id, date)` already posted as an `AccountingTransaction`).
@@ -570,7 +569,7 @@ All routes mount under `/api/v1/accounting` via `backend/app/api/api.py`, valida
 | Method | Endpoint | Summary |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/accounting/projections/credit-card-bills` | Projected statement balances and due dates for all active credit cards |
-| `GET` | `/api/v1/accounting/projections/cash-flow` | Daily forward cash flow timeline (`account_id`, `days=60`, `include_discretionary_cc=false`) |
+| `GET` | `/api/v1/accounting/projections/cash-flow` | Daily forward cash flow timeline (`account_id`, `days=60`) |
 | `GET` | `/api/v1/accounting/projections/liquidity-summary` | Summary across depository accounts: liquid cash, 30d low, overdraft risk, safe-to-spend |
 
 ---
@@ -689,7 +688,7 @@ Each iteration is designed as a small, reviewable batch per `AGENTS.md`. **No im
 - **Scope**:
   - Add `CreditCardProfile` to `backend/models.py` and profile schemas in `shared/shared/schemas/accounting/`.
   - **Developer Migration Checkpoint #4**: `make backup` + Alembic migration for `accounting_credit_card_profiles`.
-  - Implement `backend/app/services/accounting_projections.py` (closed-statement unpaid balance minus post-close payments, open-cycle charges + scheduled recurring + opt-in discretionary run-rate, payment strategies).
+  - Implement `backend/app/services/accounting_projections.py` (closed-statement unpaid balance minus post-close payments, open-cycle charges + scheduled recurring, payment strategies).
   - Add `/api/v1/accounting/accounts/{id}/credit-card-profile` and `/api/v1/accounting/projections/credit-card-bills` endpoints, edge-case tests, and Credit Card Settings/Projection UI.
 - **Verification**: `make check`, `uv run pytest`, `npm --prefix web test`.
 
@@ -717,5 +716,5 @@ Each iteration is designed as a small, reviewable batch per `AGENTS.md`. **No im
 | **API Prefix & Routes** | `/api/accounting/...` | Mounted under `/api/v1/accounting/...` matching `backend/app/main.py`; collection roots use `""` to avoid 307 redirects |
 | **Schema & ER Consistency** | Mentioned `TRANSACTION_SPLIT` in ER diagram without table spec; used `datetime.utcnow` | Deferred splits/tags cleanly to Iteration 10; switched to `datetime.now(datetime.timezone.utc)`; added `safety_buffer`, `initial_balance`, `scheduled_date` idempotency, and `PRAGMA foreign_keys=ON` |
 | **Currency & Sign Rules** | Multi-currency & liability sign conventions ambiguous | Reused `Currency` enum (`USD`, `THB`, `EUR`); defined Asset vs. Liability sign rules, `PENDING` vs. `CLEARED` handling, and per-currency grouping |
-| **Projection Edge Cases** | Credit card closed statements risked double-counting payments; month-end day 31 unspecified | Subtracts post-close payments from closed statements; clamps days via `calendar.monthrange`; makes discretionary run-rate opt-in; ties `Safe-to-Spend` to 30-day trough minus `safety_buffer` |
+| **Projection Edge Cases** | Credit card closed statements risked double-counting payments; month-end day 31 unspecified | Subtracts post-close payments from closed statements; clamps days via `calendar.monthrange`; keeps projections strictly deterministic (logged transactions + recurring rules); ties `Safe-to-Spend` to 30-day trough minus `safety_buffer` |
 | **Coding Plan** | Coarse 5-phase checklist | Granular 11-step small-iteration plan (Iterations 0–10) with explicit Developer Migration Checkpoints and verification gates |

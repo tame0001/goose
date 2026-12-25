@@ -79,7 +79,6 @@ export class AccountingOverviewComponent implements OnInit {
   protected readonly selectedCurrency = signal<Currency | null>(null);
   protected readonly selectedAccountId = signal<number | null>(null);
   protected readonly horizonDays = signal<number>(60);
-  protected readonly includeDiscretionaryCc = signal(false);
   protected readonly showAllDays = signal(false);
 
   protected readonly loading = signal(false);
@@ -189,16 +188,11 @@ export class AccountingOverviewComponent implements OnInit {
   protected loadDashboard(): void {
     this.loading.set(true);
     this.errorMessage.set(null);
-    const includeDisc = this.includeDiscretionaryCc();
 
     forkJoin({
-      liquidity: this.accountingService.getLiquiditySummary({
-        includeDiscretionaryCc: includeDisc,
-      }),
+      liquidity: this.accountingService.getLiquiditySummary(),
       upcoming: this.accountingService.getUpcomingRecurring({ days: 30 }),
-      creditCardBills: this.accountingService.getCreditCardBills({
-        includeDiscretionaryEstimate: includeDisc,
-      }),
+      creditCardBills: this.accountingService.getCreditCardBills(),
     }).subscribe({
       next: ({ liquidity, upcoming, creditCardBills }) => {
         this.liquidity.set(liquidity);
@@ -263,11 +257,6 @@ export class AccountingOverviewComponent implements OnInit {
     if (accountId !== null) {
       this.loadForecast(accountId);
     }
-  }
-
-  protected onToggleDiscretionary(checked: boolean): void {
-    this.includeDiscretionaryCc.set(checked);
-    this.loadDashboard();
   }
 
   protected onToggleShowAllDays(checked: boolean): void {
@@ -346,7 +335,6 @@ export class AccountingOverviewComponent implements OnInit {
       .getCashFlowForecast({
         accountId,
         days: this.horizonDays(),
-        includeDiscretionaryCc: this.includeDiscretionaryCc(),
       })
       .subscribe({
         next: (response) => {

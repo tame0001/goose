@@ -165,7 +165,6 @@ const MOCK_CC_BILLS: CreditCardBillProjection[] = [
         refunds_and_credits: '0.00',
         payments_applied: '0.00',
         upcoming_recurring_charges: '0.00',
-        discretionary_estimate: '0.00',
         statement_balance: '400.00',
         projected_payment_amount: '400.00',
       },
@@ -237,7 +236,6 @@ describe('AccountingOverviewComponent', () => {
     expect(mockService.getCashFlowForecast).toHaveBeenLastCalledWith({
       accountId: 2,
       days: 60,
-      includeDiscretionaryCc: false,
     });
   });
 

@@ -27,10 +27,6 @@ def read_credit_card_bills(
         default=None, description="Reference date for cycle resolution"
     ),
     currency: Currency | None = Query(default=None, description="Filter by currency"),
-    include_discretionary_estimate: bool = Query(
-        default=False,
-        description="Include 30-day non-recurring discretionary run-rate in open cycle",
-    ),
     db: Session = Depends(get_db),
 ):
     """Project closed unpaid and open-cycle credit card payments."""
@@ -38,7 +34,6 @@ def read_credit_card_bills(
         db,
         as_of_date=as_of_date,
         currency=currency,
-        include_discretionary_estimate=include_discretionary_estimate,
     )
 
 
@@ -51,10 +46,6 @@ def read_cash_flow_forecast(
     as_of_date: datetime.date | None = Query(
         default=None, description="Reference start date for simulation"
     ),
-    include_discretionary_cc: bool = Query(
-        default=False,
-        description="Include discretionary estimate in projected credit card bills",
-    ),
     db: Session = Depends(get_db),
 ):
     """Simulate daily checking/depository cash flow with recurring rules and CC bills."""
@@ -64,7 +55,6 @@ def read_cash_flow_forecast(
             account_id,
             days=days,
             as_of_date=as_of_date,
-            include_discretionary_cc=include_discretionary_cc,
         )
     except ProjectionAccountNotFoundError as exc:
         raise HTTPException(
@@ -82,10 +72,6 @@ def read_liquidity_summary(
         default=None, description="Reference date for 30-day liquidity summary"
     ),
     currency: Currency | None = Query(default=None, description="Filter by currency"),
-    include_discretionary_cc: bool = Query(
-        default=False,
-        description="Include discretionary estimate in projected credit card bills",
-    ),
     db: Session = Depends(get_db),
 ):
     """Return per-currency liquid cash, credit card debt, and 30-day risk summary."""
@@ -93,5 +79,4 @@ def read_liquidity_summary(
         db,
         as_of_date=as_of_date,
         currency=currency,
-        include_discretionary_cc=include_discretionary_cc,
     )

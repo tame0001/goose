@@ -5,6 +5,7 @@ from decimal import Decimal
 from sqlmodel import Session, col, or_, select
 
 from app.services.accounting_ledger import (
+    CLEARED_STATUSES,
     LIABILITY_ACCOUNT_TYPES,
     calculate_pending_deltas,
 )
@@ -19,6 +20,7 @@ from shared.enums import (
     AccountType,
     Currency,
     PaymentStrategy,
+    TransactionStatus,
     TransactionType,
 )
 from shared.schemas.accounting import (
@@ -160,34 +162,11 @@ def _upcoming_card_recurring(
     return total
 
 
-def _discretionary_estimate(
-    txs: list[AccountingTransaction],
-    as_of_date: datetime.date,
-    remaining_days: int,
-) -> Decimal:
-    if remaining_days <= 0:
-        return ZERO
-    window_start = as_of_date - datetime.timedelta(days=29)
-    discretionary_total = sum(
-        (
-            tx.amount
-            for tx in txs
-            if tx.transaction_type == TransactionType.EXPENSE
-            and tx.recurring_rule_id is None
-            and window_start <= tx.transaction_date <= as_of_date
-        ),
-        ZERO,
-    )
-    daily_rate = discretionary_total / Decimal("30")
-    return (daily_rate * Decimal(remaining_days)).quantize(Decimal("0.01"))
-
-
 def project_credit_card_bills(
     session: Session,
     *,
     as_of_date: datetime.date | None = None,
     currency: Currency | None = None,
-    include_discretionary_estimate: bool = False,
 ) -> list[CreditCardBillProjection]:
     """Project closed unpaid and open-cycle credit card payments for active cards."""
     today = as_of_date or datetime.date.today()
@@ -276,6 +255,31 @@ def project_credit_card_bills(
             today, profile.statement_close_day
         )
 
+        # Infer any unpaid prior/opening balance carried into the cycle from before closed_end
+        post_close_cleared_net = sum(
+            (
+                -tx.amount
+                if tx.transaction_type == TransactionType.INCOME
+                else tx.amount
+                for tx in txs
+                if tx.transaction_date > closed_end and tx.status in CLEARED_STATUSES
+            ),
+            ZERO,
+        )
+        pending_post_close_payments = sum(
+            (
+                p.amount
+                for p in payments
+                if closed_end < p.transaction_date <= today
+                and p.status == TransactionStatus.PENDING
+            ),
+            ZERO,
+        )
+        prior_unpaid = max(
+            ZERO,
+            card.current_balance - post_close_cleared_net - pending_post_close_payments,
+        )
+
         bills: list[CreditCardCycleBill] = []
 
         # 1. Closed unpaid cycle (subtract payments posted after statement close)
@@ -294,7 +298,8 @@ def project_credit_card_bills(
                 ),
                 ZERO,
             )
-            closed_unpaid = max(ZERO, c_charges - c_refunds - c_payments)
+            closed_tx_unpaid = max(ZERO, c_charges - c_refunds - c_payments)
+            closed_unpaid = max(closed_tx_unpaid, prior_unpaid)
             if closed_unpaid > ZERO:
                 bills.append(
                     CreditCardCycleBill(
@@ -306,7 +311,6 @@ def project_credit_card_bills(
                         refunds_and_credits=c_refunds,
                         payments_applied=c_payments,
                         upcoming_recurring_charges=ZERO,
-                        discretionary_estimate=ZERO,
                         statement_balance=closed_unpaid,
                         projected_payment_amount=apply_payment_strategy(
                             closed_unpaid, profile
@@ -320,13 +324,10 @@ def project_credit_card_bills(
         )
         o_charges, o_refunds = _sum_charges_and_refunds(txs, open_start, today)
         upcoming_rec = _upcoming_card_recurring(rules, posted_keys, today, open_end)
-        remaining_days = (open_end - today).days
-        disc_est = (
-            _discretionary_estimate(txs, today, remaining_days)
-            if include_discretionary_estimate
-            else ZERO
+        carried_into_open = prior_unpaid if closed_due < today else ZERO
+        open_balance = max(
+            ZERO, carried_into_open + o_charges - o_refunds + upcoming_rec
         )
-        open_balance = max(ZERO, o_charges - o_refunds + upcoming_rec + disc_est)
         bills.append(
             CreditCardCycleBill(
                 cycle_status="open",
@@ -337,7 +338,6 @@ def project_credit_card_bills(
                 refunds_and_credits=o_refunds,
                 payments_applied=ZERO,
                 upcoming_recurring_charges=upcoming_rec,
-                discretionary_estimate=disc_est,
                 statement_balance=open_balance,
                 projected_payment_amount=apply_payment_strategy(open_balance, profile),
             )
@@ -381,7 +381,6 @@ def simulate_account_cash_flow(
     *,
     days: int = 60,
     as_of_date: datetime.date | None = None,
-    include_discretionary_cc: bool = False,
 ) -> CashFlowForecastResponse:
     """Simulate daily balance trajectory combining recurring rules and credit card bills."""
     account = session.get(AccountingAccount, account_id)
@@ -508,7 +507,6 @@ def simulate_account_cash_flow(
         session,
         as_of_date=today,
         currency=account.currency,
-        include_discretionary_estimate=include_discretionary_cc,
     )
     for proj in cc_projections:
         if proj.payment_account_id != account.id:
@@ -588,7 +586,6 @@ def get_liquidity_summary(
     *,
     as_of_date: datetime.date | None = None,
     currency: Currency | None = None,
-    include_discretionary_cc: bool = False,
 ) -> LiquiditySummaryResponse:
     """Aggregate liquid cash, credit card debt, 30-day trough, and risk flags per currency."""
     today = as_of_date or datetime.date.today()
@@ -631,7 +628,6 @@ def get_liquidity_summary(
                 acct.id,
                 days=LIQUIDITY_HORIZON_DAYS,
                 as_of_date=today,
-                include_discretionary_cc=include_discretionary_cc,
             )
             total_liquid += forecast.starting_available_balance
             total_safe_to_spend += forecast.safe_to_spend_amount

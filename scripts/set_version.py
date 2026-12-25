@@ -13,6 +13,7 @@ PYPROJECT_FILES = [
     ROOT / "shared" / "pyproject.toml",
     ROOT / "backend" / "pyproject.toml",
 ]
+WEB_VERSION_FILE = ROOT / "web" / "src" / "app" / "core" / "version.ts"
 
 
 def update_pyproject_version(path: Path, version: str) -> None:
@@ -62,6 +63,13 @@ def main() -> int:
         check=True,
     )
     print(f"Updated web/package.json & web/package-lock.json -> {version}")
+
+    # 3b. Angular runtime version constant
+    WEB_VERSION_FILE.write_text(
+        f"export const APP_VERSION = '{version}';\n",
+        encoding="utf-8",
+    )
+    print(f"Updated web/src/app/core/version.ts -> {version}")
 
     # 4. Refresh uv.lock without modifying installed .venv packages
     subprocess.run(["uv", "lock", "--offline"], cwd=ROOT, check=True)

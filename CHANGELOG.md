@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Web & Tooling (`web/`, `scripts/`):** Added a version badge next to the Goose brand in the top bar (`web/src/app/core/version.ts`, automatically synced by `scripts/set_version.py`).
+
+### Changed
+- **Web (`web/`):** Updated `web/public/favicon.svg` to render the navbar's `🪿` goose emoji.
+
+### Removed
+- **Full Stack (`shared/`, `backend/`, `web/`):** Removed `_discretionary_estimate`, `CreditCardCycleBill.discretionary_estimate`, `include_discretionary_*` projection query parameters, and both discretionary-estimate UI toggles so credit card and cash-flow projections strictly reflect logged transactions and scheduled recurring rules.
+
+### Fixed
+- **Backend (`backend/`):** Updated `project_credit_card_bills` so unpaid prior/opening credit card balances (including `initial_balance`) project as the **Closed Statement** payment due (or carry into the open cycle if past due) and clear automatically as transfer payments are posted.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

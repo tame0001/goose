@@ -66,7 +66,6 @@ export class AccountingAccountsComponent implements OnInit {
   protected readonly accounts = signal<AccountResponse[]>([]);
   protected readonly categories = signal<CategoryResponse[]>([]);
   protected readonly creditCardBills = signal<CreditCardBillProjection[]>([]);
-  protected readonly includeDiscretionaryEstimate = signal(false);
   protected readonly loading = signal(false);
   protected readonly seedingCategories = signal(false);
   protected readonly includeInactive = signal(false);
@@ -122,11 +121,6 @@ export class AccountingAccountsComponent implements OnInit {
 
   protected isLiability(type: AccountType): boolean {
     return LIABILITY_ACCOUNT_TYPES.has(type);
-  }
-
-  protected onToggleDiscretionary(checked: boolean): void {
-    this.includeDiscretionaryEstimate.set(checked);
-    this.loadCreditCardBills();
   }
 
   protected openCreditCardProfileDialog(account: AccountResponse): void {
@@ -257,9 +251,7 @@ export class AccountingAccountsComponent implements OnInit {
         includeInactive: this.includeInactive(),
       }),
       categories: this.accountingService.getCategories(),
-      bills: this.accountingService.getCreditCardBills({
-        includeDiscretionaryEstimate: this.includeDiscretionaryEstimate(),
-      }),
+      bills: this.accountingService.getCreditCardBills(),
     }).subscribe({
       next: ({ accounts, categories, bills }) => {
         this.accounts.set(accounts);
@@ -277,14 +269,10 @@ export class AccountingAccountsComponent implements OnInit {
   }
 
   private loadCreditCardBills(): void {
-    this.accountingService
-      .getCreditCardBills({
-        includeDiscretionaryEstimate: this.includeDiscretionaryEstimate(),
-      })
-      .subscribe({
-        next: (bills) => this.creditCardBills.set(bills),
-        error: (err) => this.showError(err, 'Unable to load credit card projections.'),
-      });
+    this.accountingService.getCreditCardBills().subscribe({
+      next: (bills) => this.creditCardBills.set(bills),
+      error: (err) => this.showError(err, 'Unable to load credit card projections.'),
+    });
   }
 
   private loadAccounts(): void {

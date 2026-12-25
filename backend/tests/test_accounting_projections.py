@@ -199,10 +199,10 @@ class TestAccountingProjections(unittest.TestCase):
             ).json()[0]
             self.assertFalse(any(b["cycle_status"] == "closed" for b in r2["bills"]))
 
-    def test_open_cycle_recurring_discretionary_strategies_and_utilization(
+    def test_open_cycle_recurring_strategies_and_utilization(
         self,
     ) -> None:
-        """Open cycle includes recurring + opt-in discretionary run-rate, strategies, and utilization."""
+        """Open cycle includes posted charges and recurring rules, strategies, and utilization."""
         with test_session() as session, test_client(session) as client:
             card = client.post(
                 "/api/v1/accounting/accounts",
@@ -225,8 +225,7 @@ class TestAccountingProjections(unittest.TestCase):
                 },
             )
 
-            # One $300 non-recurring charge in open cycle Apr 1..Apr 20 -> $10/day run-rate over 30d
-            # Remaining days Apr 21..Apr 30 = 10 -> discretionary estimate = $100.00
+            # One $300 charge in open cycle Apr 1..Apr 20
             client.post(
                 "/api/v1/accounting/transactions",
                 json={
@@ -250,30 +249,22 @@ class TestAccountingProjections(unittest.TestCase):
                 },
             )
 
-            # Without discretionary estimate: 300 + 50 = 350; min_payment = max(25, 7) = 25.00
+            # Open cycle balance: 300 + 50 = 350; min_payment = max(25, 7) = 25.00
             r_det = client.get(
                 "/api/v1/accounting/projections/credit-card-bills",
                 params={"as_of_date": "2026-04-20"},
             ).json()[0]
             self.assertEqual(r_det["utilization_pct"], 70.0)
             self.assertTrue(r_det["is_high_utilization"])
-            open_det = r_det["bills"][0]
+            closed_det = next(
+                b for b in r_det["bills"] if b["cycle_status"] == "closed"
+            )
+            self.assertEqual(closed_det["statement_balance"], "400.00")
+            open_det = next(b for b in r_det["bills"] if b["cycle_status"] == "open")
             self.assertEqual(open_det["upcoming_recurring_charges"], "50.00")
-            self.assertEqual(open_det["discretionary_estimate"], "0.00")
             self.assertEqual(open_det["statement_balance"], "350.00")
             self.assertEqual(open_det["projected_payment_amount"], "25.00")
-
-            # With discretionary estimate: 300 + 50 + 100 = 450
-            r_est = client.get(
-                "/api/v1/accounting/projections/credit-card-bills",
-                params={
-                    "as_of_date": "2026-04-20",
-                    "include_discretionary_estimate": True,
-                },
-            ).json()[0]
-            open_est = r_est["bills"][0]
-            self.assertEqual(open_est["discretionary_estimate"], "100.00")
-            self.assertEqual(open_est["statement_balance"], "450.00")
+            self.assertNotIn("discretionary_estimate", open_det)
 
             # Fixed payment strategy capped at fixed_payment_amount
             client.put(
@@ -290,7 +281,117 @@ class TestAccountingProjections(unittest.TestCase):
                 "/api/v1/accounting/projections/credit-card-bills",
                 params={"as_of_date": "2026-04-20"},
             ).json()[0]
-            self.assertEqual(r_fix["bills"][0]["projected_payment_amount"], "200.00")
+            open_fix = next(b for b in r_fix["bills"] if b["cycle_status"] == "open")
+            self.assertEqual(open_fix["projected_payment_amount"], "200.00")
+
+    def test_initial_balance_projects_closed_statement_and_clears_on_payment(
+        self,
+    ) -> None:
+        """Card initial_balance surfaces as closed statement due and clears via transfer payments."""
+        with test_session() as session, test_client(session) as client:
+            checking = client.post(
+                "/api/v1/accounting/accounts",
+                json={
+                    "name": "Checking",
+                    "account_type": "checking",
+                    "currency": "USD",
+                    "initial_balance": "3000.00",
+                },
+            ).json()
+            card = client.post(
+                "/api/v1/accounting/accounts",
+                json={
+                    "name": "New Card",
+                    "account_type": "credit_card",
+                    "currency": "USD",
+                    "initial_balance": "1200.00",
+                },
+            ).json()
+            client.put(
+                f"/api/v1/accounting/accounts/{card['id']}/credit-card-profile",
+                json={
+                    "payment_account_id": checking["id"],
+                    "statement_close_day": 15,
+                    "payment_due_day": 10,
+                    "payment_strategy": "full_statement",
+                },
+            )
+
+            # Open-cycle expense after Apr 15 close
+            client.post(
+                "/api/v1/accounting/transactions",
+                json={
+                    "account_id": card["id"],
+                    "transaction_date": "2026-04-18",
+                    "amount": "150.00",
+                    "transaction_type": "expense",
+                    "payee": "Groceries",
+                },
+            )
+
+            r1 = client.get(
+                "/api/v1/accounting/projections/credit-card-bills",
+                params={"as_of_date": "2026-04-20"},
+            ).json()[0]
+            closed_1 = next(b for b in r1["bills"] if b["cycle_status"] == "closed")
+            open_1 = next(b for b in r1["bills"] if b["cycle_status"] == "open")
+            self.assertEqual(closed_1["statement_balance"], "1200.00")
+            self.assertEqual(closed_1["payment_due_date"], "2026-05-10")
+            self.assertEqual(open_1["statement_balance"], "150.00")
+            self.assertEqual(open_1["payment_due_date"], "2026-06-10")
+
+            # Checking cash-flow simulation includes $1200 due on May 10
+            cf = client.get(
+                "/api/v1/accounting/projections/cash-flow",
+                params={
+                    "account_id": checking["id"],
+                    "days": 25,
+                    "as_of_date": "2026-04-20",
+                },
+            ).json()
+            may_10 = next(pt for pt in cf["timeline"] if pt["date"] == "2026-05-10")
+            self.assertEqual(may_10["outflows"], "1200.00")
+
+            # Partial $500 payment transfer drops closed bill to $700; open stays $150
+            client.post(
+                "/api/v1/accounting/transactions",
+                json={
+                    "account_id": checking["id"],
+                    "destination_account_id": card["id"],
+                    "transaction_date": "2026-04-19",
+                    "amount": "500.00",
+                    "transaction_type": "transfer",
+                    "payee": "Partial Card Payment",
+                },
+            )
+            r2 = client.get(
+                "/api/v1/accounting/projections/credit-card-bills",
+                params={"as_of_date": "2026-04-20"},
+            ).json()[0]
+            closed_2 = next(b for b in r2["bills"] if b["cycle_status"] == "closed")
+            open_2 = next(b for b in r2["bills"] if b["cycle_status"] == "open")
+            self.assertEqual(closed_2["statement_balance"], "700.00")
+            self.assertEqual(open_2["statement_balance"], "150.00")
+
+            # Final $700 payment transfer clears closed bill completely
+            client.post(
+                "/api/v1/accounting/transactions",
+                json={
+                    "account_id": checking["id"],
+                    "destination_account_id": card["id"],
+                    "transaction_date": "2026-04-20",
+                    "amount": "700.00",
+                    "transaction_type": "transfer",
+                    "payee": "Final Card Payment",
+                },
+            )
+            r3 = client.get(
+                "/api/v1/accounting/projections/credit-card-bills",
+                params={"as_of_date": "2026-04-20"},
+            ).json()[0]
+            self.assertFalse(any(b["cycle_status"] == "closed" for b in r3["bills"]))
+            open_3 = next(b for b in r3["bills"] if b["cycle_status"] == "open")
+            self.assertEqual(open_3["statement_balance"], "150.00")
 
     def test_cash_flow_simulation_combines_recurring_cc_bills_and_avoids_double_counting(
         self,

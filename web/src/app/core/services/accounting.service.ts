@@ -353,7 +353,6 @@ export class AccountingService {
   getCreditCardBills(options?: {
     asOfDate?: string;
     currency?: Currency;
-    includeDiscretionaryEstimate?: boolean;
   }): Observable<CreditCardBillProjection[]> {
     let params = new HttpParams();
     if (options?.asOfDate) {
@@ -361,9 +360,6 @@ export class AccountingService {
     }
     if (options?.currency) {
       params = params.set('currency', options.currency);
-    }
-    if (options?.includeDiscretionaryEstimate) {
-      params = params.set('include_discretionary_estimate', 'true');
     }
     return this.http.get<CreditCardBillProjection[]>(
       `${this.baseUrl}/projections/credit-card-bills`,
@@ -375,7 +371,6 @@ export class AccountingService {
     accountId: number;
     days?: number;
     asOfDate?: string;
-    includeDiscretionaryCc?: boolean;
   }): Observable<CashFlowForecastResponse> {
     let params = new HttpParams().set('account_id', String(options.accountId));
     if (options.days !== undefined) {
@@ -383,9 +378,6 @@ export class AccountingService {
     }
     if (options.asOfDate) {
       params = params.set('as_of_date', options.asOfDate);
-    }
-    if (options.includeDiscretionaryCc) {
-      params = params.set('include_discretionary_cc', 'true');
     }
     return this.http.get<CashFlowForecastResponse>(`${this.baseUrl}/projections/cash-flow`, {
       params,
@@ -395,7 +387,6 @@ export class AccountingService {
   getLiquiditySummary(options?: {
     asOfDate?: string;
     currency?: Currency;
-    includeDiscretionaryCc?: boolean;
   }): Observable<LiquiditySummaryResponse> {
     let params = new HttpParams();
     if (options?.asOfDate) {
@@ -403,9 +394,6 @@ export class AccountingService {
     }
     if (options?.currency) {
       params = params.set('currency', options.currency);
-    }
-    if (options?.includeDiscretionaryCc) {
-      params = params.set('include_discretionary_cc', 'true');
     }
     return this.http.get<LiquiditySummaryResponse>(
       `${this.baseUrl}/projections/liquidity-summary`,

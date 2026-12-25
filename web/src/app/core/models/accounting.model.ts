@@ -387,7 +387,6 @@ export interface CreditCardCycleBill {
   refunds_and_credits: string;
   payments_applied: string;
   upcoming_recurring_charges: string;
-  discretionary_estimate: string;
   statement_balance: string;
   projected_payment_amount: string;
 }

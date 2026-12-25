@@ -102,33 +102,28 @@ describe('AccountingService', () => {
     expect(rPut.request.method).toBe('PUT');
     rPut.flush({});
 
-    service.getCreditCardBills({ includeDiscretionaryEstimate: true, currency: 'USD' }).subscribe();
+    service.getCreditCardBills({ currency: 'USD' }).subscribe();
     const rBills = httpMock.expectOne(
       (r) => r.url === '/api/v1/accounting/projections/credit-card-bills' && r.method === 'GET',
     );
-    expect(rBills.request.params.get('include_discretionary_estimate')).toBe('true');
     expect(rBills.request.params.get('currency')).toBe('USD');
     rBills.flush([]);
   });
 
   it('requests cash flow forecast and liquidity summary', () => {
-    service
-      .getCashFlowForecast({ accountId: 3, days: 90, includeDiscretionaryCc: true })
-      .subscribe();
+    service.getCashFlowForecast({ accountId: 3, days: 90 }).subscribe();
     const rCash = httpMock.expectOne(
       (r) => r.url === '/api/v1/accounting/projections/cash-flow' && r.method === 'GET',
     );
     expect(rCash.request.params.get('account_id')).toBe('3');
     expect(rCash.request.params.get('days')).toBe('90');
-    expect(rCash.request.params.get('include_discretionary_cc')).toBe('true');
     rCash.flush({});
 
-    service.getLiquiditySummary({ currency: 'THB', includeDiscretionaryCc: true }).subscribe();
+    service.getLiquiditySummary({ currency: 'THB' }).subscribe();
     const rLiq = httpMock.expectOne(
       (r) => r.url === '/api/v1/accounting/projections/liquidity-summary' && r.method === 'GET',
     );
     expect(rLiq.request.params.get('currency')).toBe('THB');
-    expect(rLiq.request.params.get('include_discretionary_cc')).toBe('true');
     rLiq.flush({ as_of_date: '2026-12-20', currencies: [] });
   });
 });

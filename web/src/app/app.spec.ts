@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { routes } from './app.routes';
+import { APP_VERSION } from './core/version';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -23,6 +24,7 @@ describe('App', () => {
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.brand-title')?.textContent).toContain('Goose');
+    expect(compiled.querySelector('.brand-version')?.textContent?.trim()).toBe(`v${APP_VERSION}`);
     expect(compiled.querySelector('a.brand')?.getAttribute('href')).toBe('/');
     const links = Array.from(compiled.querySelectorAll('.nav-links a')).map((el) =>
       el.textContent?.trim(),

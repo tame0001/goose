@@ -28,7 +28,6 @@ const MOCK_BILLS: CreditCardBillProjection[] = [
         refunds_and_credits: '0.00',
         payments_applied: '0.00',
         upcoming_recurring_charges: '0.00',
-        discretionary_estimate: '0.00',
         statement_balance: '4500.00',
         projected_payment_amount: '4500.00',
       },
@@ -182,14 +181,8 @@ describe('AccountingAccountsComponent', () => {
     expect(text).toContain('Open Cycle');
 
     const component = fixture.componentInstance as unknown as {
-      onToggleDiscretionary: (checked: boolean) => void;
       openCreditCardProfileDialog: (account: AccountResponse) => void;
     };
-    component.onToggleDiscretionary(true);
-    expect(mockService.getCreditCardBills).toHaveBeenLastCalledWith({
-      includeDiscretionaryEstimate: true,
-    });
-
     component.openCreditCardProfileDialog(MOCK_ACCOUNTS[1]);
     expect(mockService.upsertCreditCardProfile).toHaveBeenCalledWith(2, {
       statement_close_day: 15,
