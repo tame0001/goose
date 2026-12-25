@@ -1,0 +1,172 @@
+<section class="settings-page" aria-labelledby="settings-heading">
+  <mat-card class="settings-card" appearance="outlined">
+    <mat-card-header class="card-header-row">
+      <mat-card-title id="settings-heading">Transaction Categories</mat-card-title>
+      <div class="header-actions">
+        <button type="button" mat-flat-button (click)="openCreateGroupDialog()">
+          <mat-icon>add</mat-icon>
+          <span>Add Group</span>
+        </button>
+      </div>
+    </mat-card-header>
+
+    <mat-card-content>
+      @if (errorMessage(); as error) {
+        <div class="error-banner" role="alert">
+          <mat-icon aria-hidden="true">error_outline</mat-icon>
+          <span>{{ error }}</span>
+        </div>
+      }
+
+      <div class="filter-row">
+        <mat-chip-listbox
+          [value]="selectedTypeFilter()"
+          (change)="onFilterChange($event.value)"
+          aria-label="Filter categories by type"
+        >
+          @for (opt of typeFilterOptions; track opt.value) {
+            <mat-chip-option [value]="opt.value">{{ opt.label }}</mat-chip-option>
+          }
+        </mat-chip-listbox>
+      </div>
+
+      @if (loading() && !hasCategories()) {
+        <div class="loading-state" role="status" aria-live="polite">
+          <mat-spinner diameter="32"></mat-spinner>
+          <span>Loading categories...</span>
+        </div>
+      } @else {
+        @for (section of sections(); track section.type) {
+          <section class="category-section" [attr.aria-label]="section.label">
+            <div class="section-header">
+              <h3 class="section-title">{{ section.label }}</h3>
+              <button
+                type="button"
+                mat-button
+                class="compact-btn"
+                (click)="openCreateGroupDialog(section.type)"
+              >
+                <mat-icon>add</mat-icon>
+                <span>Add Group</span>
+              </button>
+            </div>
+
+            @if (section.groups.length === 0) {
+              <p class="empty-note">No {{ section.type }} groups yet.</p>
+            } @else {
+              <div class="group-list">
+                @for (group of section.groups; track group.id) {
+                  <div class="group-block">
+                    <div class="group-row">
+                      <button
+                        type="button"
+                        class="group-toggle"
+                        [attr.aria-expanded]="isGroupExpanded(group.id)"
+                        (click)="toggleGroup(group.id)"
+                      >
+                        <mat-icon class="chevron-icon" aria-hidden="true">
+                          {{ isGroupExpanded(group.id) ? 'expand_more' : 'chevron_right' }}
+                        </mat-icon>
+                        <mat-icon class="group-icon" aria-hidden="true">
+                          {{ group.icon || 'folder' }}
+                        </mat-icon>
+                        <span class="group-name">{{ group.name }}</span>
+                        <span class="count-pill">{{ group.children.length }}</span>
+                        @if (group.monthly_budget !== null) {
+                          <span class="budget-pill">
+                            Budget {{ group.monthly_budget | number: '1.0-2' }}/mo
+                          </span>
+                        }
+                      </button>
+
+                      <div class="row-actions">
+                        <button
+                          type="button"
+                          mat-button
+                          class="compact-btn"
+                          (click)="openCreateChildDialog(group)"
+                        >
+                          <mat-icon>add</mat-icon>
+                          <span>Subcategory</span>
+                        </button>
+                        <button
+                          type="button"
+                          mat-icon-button
+                          aria-label="Edit group"
+                          (click)="openEditDialog(group, group.children.length > 0)"
+                        >
+                          <mat-icon>edit</mat-icon>
+                        </button>
+                        <button
+                          type="button"
+                          mat-icon-button
+                          aria-label="Delete group"
+                          [disabled]="group.children.length > 0"
+                          [attr.title]="
+                            group.children.length > 0
+                              ? 'Delete subcategories first'
+                              : 'Delete group'
+                          "
+                          (click)="deleteCategory(group)"
+                        >
+                          <mat-icon>delete_outline</mat-icon>
+                        </button>
+                      </div>
+                    </div>
+
+                    @if (isGroupExpanded(group.id)) {
+                      @if (group.children.length > 0) {
+                        <div class="child-list">
+                          @for (child of group.children; track child.id) {
+                            <div class="child-row">
+                              <div class="row-info">
+                                @if (child.icon) {
+                                  <mat-icon class="child-icon" aria-hidden="true">
+                                    {{ child.icon }}
+                                  </mat-icon>
+                                }
+                                <span class="child-name">{{ child.name }}</span>
+                                @if (child.monthly_budget !== null) {
+                                  <span class="budget-pill">
+                                    {{ child.monthly_budget | number: '1.0-2' }}/mo
+                                  </span>
+                                }
+                              </div>
+
+                              <div class="row-actions">
+                                <button
+                                  type="button"
+                                  mat-icon-button
+                                  aria-label="Edit subcategory"
+                                  (click)="openEditDialog(child, false)"
+                                >
+                                  <mat-icon>edit</mat-icon>
+                                </button>
+                                <button
+                                  type="button"
+                                  mat-icon-button
+                                  aria-label="Delete subcategory"
+                                  (click)="deleteCategory(child)"
+                                >
+                                  <mat-icon>delete_outline</mat-icon>
+                                </button>
+                              </div>
+                            </div>
+                          }
+                        </div>
+                      } @else {
+                        <div class="child-list">
+                          <p class="child-empty">No subcategories yet.</p>
+                        </div>
+                      }
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </section>
+        }
+      }
+    </mat-card-content>
+  </mat-card>
+</section>

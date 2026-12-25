@@ -1,91 +1,88 @@
-import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
+import { CurrencyPipe, DecimalPipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
-import { MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { MatTableModule } from '@angular/material/table';
-import { forkJoin } from 'rxjs';
+import type { EChartsCoreOption } from 'echarts/core';
 import {
-  AccountLiquiditySnapshot,
-  CashFlowEventType,
-  CashFlowForecastResponse,
-  CreditCardBillProjection,
   Currency,
   CurrencyLiquiditySummary,
-  DailyCashFlowPoint,
+  LiquidCashTrendPoint,
+  LiquidCashTrendResponse,
   LiquiditySummaryResponse,
-  RecurringPostNowRequest,
-  UpcomingOccurrence,
 } from '../../../core/models/accounting.model';
 import { AccountingService } from '../../../core/services/accounting.service';
-import {
-  PostNowDialogComponent,
-  PostNowDialogData,
-} from '../recurring/post-now-dialog/post-now-dialog.component';
+import { EchartComponent } from '../../../shared/components/echart/echart.component';
 
-interface ObligationItem {
-  key: string;
-  kind: 'credit_card' | 'recurring';
-  title: string;
-  subtitle: string;
-  dueDate: string;
-  amount: string;
-  currency: Currency;
-  isAlert: boolean;
-  isIncome: boolean;
-  recurring?: UpcomingOccurrence;
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function formatShortDate(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
+function formatMoney(value: number, currency: Currency): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function formatCompactMoney(value: number, currency: Currency): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(value);
 }
 
 @Component({
   selector: 'app-accounting-overview',
   imports: [
     CurrencyPipe,
-    DatePipe,
     DecimalPipe,
     RouterLink,
     MatButtonModule,
     MatCardModule,
-    MatDialogModule,
     MatFormFieldModule,
     MatIconModule,
     MatProgressSpinnerModule,
     MatSelectModule,
-    MatSlideToggleModule,
-    MatSnackBarModule,
-    MatTableModule,
+    EchartComponent,
   ],
   templateUrl: './accounting-overview.component.html',
   styleUrl: './accounting-overview.component.scss',
 })
 export class AccountingOverviewComponent implements OnInit {
   private readonly accountingService = inject(AccountingService);
-  private readonly dialog = inject(MatDialog);
-  private readonly snackBar = inject(MatSnackBar);
-
-  protected readonly horizonOptions = [30, 60, 90];
-  protected readonly timelineColumns = ['date', 'events', 'inflows', 'outflows', 'endingBalance'];
 
   protected readonly liquidity = signal<LiquiditySummaryResponse | null>(null);
-  protected readonly upcomingRecurring = signal<UpcomingOccurrence[]>([]);
-  protected readonly creditCardBills = signal<CreditCardBillProjection[]>([]);
-  protected readonly forecast = signal<CashFlowForecastResponse | null>(null);
+  protected readonly trend = signal<LiquidCashTrendResponse | null>(null);
 
   protected readonly selectedCurrency = signal<Currency | null>(null);
-  protected readonly selectedAccountId = signal<number | null>(null);
-  protected readonly horizonDays = signal<number>(60);
-  protected readonly showAllDays = signal(false);
 
   protected readonly loading = signal(false);
-  protected readonly forecastLoading = signal(false);
+  protected readonly trendLoading = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
-  protected readonly forecastError = signal<string | null>(null);
+  protected readonly trendError = signal<string | null>(null);
 
   protected readonly currencyOptions = computed<Currency[]>(
     () => this.liquidity()?.currencies.map((item) => item.currency) ?? [],
@@ -100,86 +97,234 @@ export class AccountingOverviewComponent implements OnInit {
     return items.find((item) => item.currency === curr) ?? items[0];
   });
 
-  protected readonly depositoryAccounts = computed<AccountLiquiditySnapshot[]>(
-    () => this.activeCurrencySummary()?.accounts ?? [],
-  );
-
-  protected readonly visibleTimeline = computed<DailyCashFlowPoint[]>(() => {
-    const timeline = this.forecast()?.timeline ?? [];
-    if (this.showAllDays() || timeline.length <= 2) {
-      return timeline;
-    }
-    const lastIndex = timeline.length - 1;
-    return timeline.filter(
-      (pt, index) =>
-        index === 0 ||
-        index === lastIndex ||
-        pt.events.length > 0 ||
-        pt.below_zero ||
-        pt.below_safety_buffer,
-    );
-  });
-
-  protected readonly upcomingObligations = computed<ObligationItem[]>(() => {
-    const activeCurr = this.activeCurrencySummary()?.currency;
-    if (!activeCurr) {
-      return [];
+  protected readonly liquidCashChartOption = computed<EChartsCoreOption | null>(() => {
+    const data = this.trend();
+    if (!data || data.timeline.length === 0) {
+      return null;
     }
 
-    const items: ObligationItem[] = [];
-
-    for (const proj of this.creditCardBills()) {
-      if (proj.currency !== activeCurr) {
-        continue;
-      }
-      for (const bill of proj.bills) {
-        if (Number(bill.projected_payment_amount) <= 0) {
-          continue;
-        }
-        const cycleLabel = bill.cycle_status === 'closed' ? 'Closed Statement' : 'Open Cycle';
-        items.push({
-          key: `cc-${proj.account_id}-${bill.cycle_status}-${bill.payment_due_date}`,
-          kind: 'credit_card',
-          title: proj.account_name,
-          subtitle: proj.payment_account_name
-            ? `${cycleLabel} · Paid from ${proj.payment_account_name}`
-            : cycleLabel,
-          dueDate: bill.payment_due_date,
-          amount: bill.projected_payment_amount,
-          currency: proj.currency,
-          isAlert: bill.cycle_status === 'closed' || proj.is_high_utilization,
-          isIncome: false,
-        });
-      }
+    const timeline = data.timeline;
+    const dates = timeline.map((pt) => pt.date);
+    const todayIso = data.as_of_date;
+    const currency = data.currency;
+    const pointByDate = new Map<string, LiquidCashTrendPoint>();
+    for (const pt of timeline) {
+      pointByDate.set(pt.date, pt);
     }
 
-    for (const rec of this.upcomingRecurring()) {
-      if (rec.currency !== activeCurr) {
-        continue;
+    const actualSeries = timeline.map((pt) => {
+      if (pt.date > todayIso) {
+        return null;
       }
-      const typeLabel =
-        rec.transaction_type === 'income'
-          ? 'Income'
-          : rec.transaction_type === 'transfer'
-            ? 'Transfer'
-            : rec.is_subscription
-              ? 'Subscription'
-              : 'Bill';
-      items.push({
-        key: `rec-${rec.recurring_rule_id}-${rec.scheduled_date}`,
-        kind: 'recurring',
-        title: rec.name,
-        subtitle: `${typeLabel} · ${rec.account_name}`,
-        dueDate: rec.scheduled_date,
-        amount: rec.expected_amount,
-        currency: rec.currency,
-        isAlert: rec.is_renewal_alert,
-        isIncome: rec.transaction_type === 'income',
-        recurring: rec,
+      const val = Number(pt.ending_balance);
+      const net = Number(pt.net_delta);
+      if (pt.events.length > 0) {
+        return {
+          value: val,
+          symbol: 'circle',
+          symbolSize: 8,
+          itemStyle: {
+            color: net < 0 ? '#ba1a1a' : '#15803d',
+            borderColor: '#ffffff',
+            borderWidth: 1.5,
+          },
+        };
+      }
+      if (pt.date === todayIso) {
+        return {
+          value: val,
+          symbol: 'circle',
+          symbolSize: 7,
+          itemStyle: { color: '#2563eb', borderColor: '#ffffff', borderWidth: 1.5 },
+        };
+      }
+      return { value: val, symbolSize: 0 };
+    });
+
+    const projectedSeries = timeline.map((pt) => {
+      if (pt.date < todayIso) {
+        return null;
+      }
+      const val = Number(pt.ending_balance);
+      if (pt.date === todayIso) {
+        return { value: val, symbolSize: 0 };
+      }
+      if (pt.events.length > 0 || pt.below_zero) {
+        const net = Number(pt.net_delta);
+        const isOutflow = pt.below_zero || net < 0;
+        return {
+          value: val,
+          symbol: 'circle',
+          symbolSize: 8,
+          itemStyle: {
+            color: isOutflow ? '#ba1a1a' : '#15803d',
+            borderColor: '#ffffff',
+            borderWidth: 1.5,
+          },
+        };
+      }
+      return { value: val, symbolSize: 0 };
+    });
+
+    const markLineData: Record<string, unknown>[] = [
+      {
+        xAxis: todayIso,
+        label: {
+          show: true,
+          formatter: 'Today',
+          position: 'insideEndTop',
+          color: '#374151',
+          fontSize: 11,
+          fontWeight: 600,
+        },
+        lineStyle: { color: '#6b7280', type: 'dashed', width: 1.25 },
+      },
+    ];
+
+    if (data.has_overdraft_risk) {
+      markLineData.push({
+        yAxis: 0,
+        label: {
+          show: true,
+          formatter: formatMoney(0, currency),
+          position: 'insideStartTop',
+          color: '#ba1a1a',
+          fontSize: 11,
+        },
+        lineStyle: { color: '#ba1a1a', type: 'solid', width: 1.25 },
       });
     }
 
-    return items.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    const markAreaData =
+      data.end_date > todayIso
+        ? [
+            [
+              { xAxis: todayIso, itemStyle: { color: 'rgba(37, 99, 235, 0.04)' } },
+              { xAxis: data.end_date },
+            ],
+          ]
+        : [];
+
+    return {
+      animationDuration: 300,
+      grid: { top: 28, right: 20, bottom: 28, left: 68 },
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: '#ffffff',
+        borderColor: '#d1d5db',
+        borderWidth: 1,
+        textStyle: { color: '#111827', fontSize: 12 },
+        extraCssText:
+          'max-width: 320px; white-space: normal; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);',
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [];
+          const first = list[0] as { axisValue?: string } | undefined;
+          const dateKey = first?.axisValue;
+          if (!dateKey) {
+            return '';
+          }
+          const pt = pointByDate.get(dateKey);
+          if (!pt) {
+            return '';
+          }
+
+          const phase = pt.date === todayIso ? 'Today' : pt.is_projected ? 'Projected' : 'Actual';
+          const net = Number(pt.net_delta);
+          const netHtml =
+            net === 0
+              ? ''
+              : `<div style="font-size:11px;color:${net > 0 ? '#15803d' : '#ba1a1a'};margin-top:2px;">` +
+                `Net: ${net > 0 ? '+' : ''}${escapeHtml(formatMoney(net, currency))}</div>`;
+
+          const eventsHtml =
+            pt.events.length === 0
+              ? ''
+              : `<div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5e7eb;">` +
+                pt.events
+                  .map((ev) => {
+                    const delta = Number(ev.signed_delta);
+                    const sign = delta >= 0 ? '+' : '-';
+                    const color = delta >= 0 ? '#15803d' : '#ba1a1a';
+                    const acct = ev.account_name
+                      ? ` <span style="color:#6b7280;">(${escapeHtml(ev.account_name)})</span>`
+                      : '';
+                    return (
+                      `<div style="display:flex;justify-content:space-between;gap:12px;margin-top:2px;font-size:11px;">` +
+                      `<span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(ev.label)}${acct}</span>` +
+                      `<span style="font-variant-numeric:tabular-nums;color:${color};font-weight:600;white-space:nowrap;">` +
+                      `${sign}${escapeHtml(formatMoney(Math.abs(delta), currency))}</span></div>`
+                    );
+                  })
+                  .join('') +
+                `</div>`;
+
+          return (
+            `<div>` +
+            `<div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:4px;">` +
+            `<strong>${escapeHtml(formatShortDate(pt.date))}</strong>` +
+            `<span style="font-size:11px;color:#6b7280;">${phase}</span></div>` +
+            `<div style="font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;">` +
+            `${escapeHtml(formatMoney(Number(pt.ending_balance), currency))}</div>` +
+            netHtml +
+            eventsHtml +
+            `</div>`
+          );
+        },
+      },
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: dates,
+        axisLine: { lineStyle: { color: '#d1d5db' } },
+        axisLabel: {
+          color: '#6b7280',
+          fontSize: 11,
+          formatter: (val: string) => formatShortDate(val),
+        },
+      },
+      yAxis: {
+        type: 'value',
+        scale: false,
+        splitLine: { lineStyle: { color: '#e5e7eb', type: 'dashed' } },
+        axisLabel: {
+          color: '#6b7280',
+          fontSize: 11,
+          formatter: (val: number) => formatCompactMoney(val, currency),
+        },
+      },
+      series: [
+        {
+          name: 'Actual',
+          type: 'line',
+          data: actualSeries,
+          smooth: false,
+          showSymbol: true,
+          lineStyle: { color: '#2563eb', width: 2.5 },
+          itemStyle: { color: '#2563eb' },
+          areaStyle: { color: 'rgba(37, 99, 235, 0.10)' },
+          markLine: {
+            symbol: ['none', 'none'],
+            silent: true,
+            animation: false,
+            data: markLineData,
+          },
+          markArea: {
+            silent: true,
+            data: markAreaData,
+          },
+        },
+        {
+          name: 'Projected',
+          type: 'line',
+          data: projectedSeries,
+          smooth: false,
+          showSymbol: true,
+          lineStyle: { color: '#2563eb', width: 2.5, type: 'dashed' },
+          itemStyle: { color: '#2563eb' },
+          areaStyle: { color: 'rgba(37, 99, 235, 0.05)' },
+        },
+      ],
+    };
   });
 
   ngOnInit(): void {
@@ -190,22 +335,15 @@ export class AccountingOverviewComponent implements OnInit {
     this.loading.set(true);
     this.errorMessage.set(null);
 
-    forkJoin({
-      liquidity: this.accountingService.getLiquiditySummary(),
-      upcoming: this.accountingService.getUpcomingRecurring({ days: 30 }),
-      creditCardBills: this.accountingService.getCreditCardBills(),
-    }).subscribe({
-      next: ({ liquidity, upcoming, creditCardBills }) => {
+    this.accountingService.getLiquiditySummary().subscribe({
+      next: (liquidity) => {
         this.liquidity.set(liquidity);
-        this.upcomingRecurring.set(upcoming);
-        this.creditCardBills.set(creditCardBills);
         this.loading.set(false);
 
         const currencies = liquidity.currencies;
         if (currencies.length === 0) {
           this.selectedCurrency.set(null);
-          this.selectedAccountId.set(null);
-          this.forecast.set(null);
+          this.trend.set(null);
           return;
         }
 
@@ -213,19 +351,7 @@ export class AccountingOverviewComponent implements OnInit {
         const resolvedSummary =
           currencies.find((item) => item.currency === currentCurr) ?? currencies[0];
         this.selectedCurrency.set(resolvedSummary.currency);
-
-        const currentAcct = this.selectedAccountId();
-        const resolvedAcct =
-          resolvedSummary.accounts.find((a) => a.account_id === currentAcct) ??
-          this.pickDefaultAccount(resolvedSummary.accounts);
-        const resolvedId = resolvedAcct?.account_id ?? null;
-        this.selectedAccountId.set(resolvedId);
-
-        if (resolvedId !== null) {
-          this.loadForecast(resolvedId);
-        } else {
-          this.forecast.set(null);
-        }
+        this.loadLiquidCashTrend(resolvedSummary.currency);
       },
       error: () => {
         this.errorMessage.set('Unable to load accounting overview. Please try again.');
@@ -236,83 +362,7 @@ export class AccountingOverviewComponent implements OnInit {
 
   protected onCurrencyChange(currency: Currency): void {
     this.selectedCurrency.set(currency);
-    const summary = this.liquidity()?.currencies.find((item) => item.currency === currency);
-    const defaultAcct = summary ? this.pickDefaultAccount(summary.accounts) : null;
-    const nextId = defaultAcct?.account_id ?? null;
-    this.selectedAccountId.set(nextId);
-    if (nextId !== null) {
-      this.loadForecast(nextId);
-    } else {
-      this.forecast.set(null);
-    }
-  }
-
-  protected onAccountChange(accountId: number): void {
-    this.selectedAccountId.set(accountId);
-    this.loadForecast(accountId);
-  }
-
-  protected onHorizonChange(days: number): void {
-    this.horizonDays.set(days);
-    const accountId = this.selectedAccountId();
-    if (accountId !== null) {
-      this.loadForecast(accountId);
-    }
-  }
-
-  protected onToggleShowAllDays(checked: boolean): void {
-    this.showAllDays.set(checked);
-  }
-
-  protected openPostNow(item: UpcomingOccurrence): void {
-    const dialogRef = this.dialog.open<
-      PostNowDialogComponent,
-      PostNowDialogData,
-      RecurringPostNowRequest
-    >(PostNowDialogComponent, {
-      width: '440px',
-      maxWidth: '95vw',
-      data: {
-        name: item.name,
-        currency: item.currency,
-        expectedAmount: item.expected_amount,
-        scheduledDate: item.scheduled_date,
-      },
-    });
-
-    dialogRef.afterClosed().subscribe((result) => {
-      if (!result) {
-        return;
-      }
-      this.accountingService.postRecurringNow(item.recurring_rule_id, result).subscribe({
-        next: () => {
-          this.snackBar.open(`Posted "${item.name}".`, 'Close', { duration: 3000 });
-          this.loadDashboard();
-        },
-        error: () => {
-          this.snackBar.open('Could not post recurring occurrence.', 'Close', { duration: 4000 });
-        },
-      });
-    });
-  }
-
-  protected eventTypeLabel(eventType: CashFlowEventType): string {
-    switch (eventType) {
-      case 'recurring_income':
-        return 'Income';
-      case 'recurring_expense':
-        return 'Recurring Expense';
-      case 'recurring_transfer_in':
-        return 'Transfer In';
-      case 'recurring_transfer_out':
-        return 'Transfer Out';
-      case 'credit_card_payment':
-        return 'Card Payment';
-    }
-  }
-
-  protected isPositive(value: string): boolean {
-    return Number(value) > 0;
+    this.loadLiquidCashTrend(currency);
   }
 
   protected isRatioInsufficient(ratio: number | null): boolean {
@@ -323,33 +373,25 @@ export class AccountingOverviewComponent implements OnInit {
     return ratio !== null && ratio >= 1;
   }
 
-  private pickDefaultAccount(
-    accounts: AccountLiquiditySnapshot[],
-  ): AccountLiquiditySnapshot | null {
-    if (accounts.length === 0) {
-      return null;
-    }
-    return accounts.find((acct) => acct.account_type === 'checking') ?? accounts[0];
-  }
-
-  private loadForecast(accountId: number): void {
-    this.forecastLoading.set(true);
-    this.forecastError.set(null);
+  private loadLiquidCashTrend(currency: Currency): void {
+    this.trendLoading.set(true);
+    this.trendError.set(null);
 
     this.accountingService
-      .getCashFlowForecast({
-        accountId,
-        days: this.horizonDays(),
+      .getLiquidCashTrend({
+        currency,
+        pastDays: 30,
+        futureDays: 30,
       })
       .subscribe({
         next: (response) => {
-          this.forecast.set(response);
-          this.forecastLoading.set(false);
+          this.trend.set(response);
+          this.trendLoading.set(false);
         },
         error: () => {
-          this.forecast.set(null);
-          this.forecastError.set('Unable to load cash flow forecast for this account.');
-          this.forecastLoading.set(false);
+          this.trend.set(null);
+          this.trendError.set('Unable to load 60-day liquid cash trend.');
+          this.trendLoading.set(false);
         },
       });
   }

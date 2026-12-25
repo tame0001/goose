@@ -18,6 +18,7 @@ import {
   CreditCardProfileResponse,
   CreditCardProfileUpsertRequest,
   Currency,
+  LiquidCashTrendResponse,
   LiquiditySummaryResponse,
   MonthlyBreakdownResponse,
   PacingResponse,
@@ -399,5 +400,26 @@ export class AccountingService {
       `${this.baseUrl}/projections/liquidity-summary`,
       { params },
     );
+  }
+
+  getLiquidCashTrend(options: {
+    currency: Currency;
+    pastDays?: number;
+    futureDays?: number;
+    asOfDate?: string;
+  }): Observable<LiquidCashTrendResponse> {
+    let params = new HttpParams().set('currency', options.currency);
+    if (options.pastDays !== undefined) {
+      params = params.set('past_days', String(options.pastDays));
+    }
+    if (options.futureDays !== undefined) {
+      params = params.set('future_days', String(options.futureDays));
+    }
+    if (options.asOfDate) {
+      params = params.set('as_of_date', options.asOfDate);
+    }
+    return this.http.get<LiquidCashTrendResponse>(`${this.baseUrl}/projections/liquid-cash-trend`, {
+      params,
+    });
   }
 }

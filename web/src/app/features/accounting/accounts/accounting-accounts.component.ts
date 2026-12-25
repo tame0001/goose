@@ -12,6 +12,7 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { forkJoin } from 'rxjs';
 import {
   ACCOUNT_TYPE_LABELS,
+  ACCOUNT_TYPE_OPTIONS,
   AccountResponse,
   AccountType,
   CategoryResponse,
@@ -19,8 +20,8 @@ import {
   CreditCardProfileUpsertRequest,
   Currency,
   LIABILITY_ACCOUNT_TYPES,
-  PAYMENT_STRATEGY_LABELS,
-  PaymentStrategy,
+  LIQUID_CASH_ACCOUNT_TYPES,
+  LiquiditySummaryResponse,
 } from '../../../core/models/accounting.model';
 import { AccountingService } from '../../../core/services/accounting.service';
 import {
@@ -35,8 +36,20 @@ import {
 
 interface CurrencyBalanceSummary {
   currency: Currency;
-  liquidCash: number;
-  liabilityDebt: number;
+  cash: number;
+  shortTermDebt90d: number;
+  totalLiability: number;
+}
+
+interface AccountGroup {
+  type: AccountType;
+  label: string;
+  accounts: AccountResponse[];
+}
+
+interface AccountGroupOption {
+  value: AccountType | 'all';
+  label: string;
 }
 
 @Component({
@@ -63,9 +76,16 @@ export class AccountingAccountsComponent implements OnInit {
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
+  protected readonly accountGroupOptions: AccountGroupOption[] = [
+    { value: 'all', label: 'All' },
+    ...ACCOUNT_TYPE_OPTIONS,
+  ];
+
   protected readonly accounts = signal<AccountResponse[]>([]);
   protected readonly categories = signal<CategoryResponse[]>([]);
   protected readonly creditCardBills = signal<CreditCardBillProjection[]>([]);
+  protected readonly liquiditySummary = signal<LiquiditySummaryResponse | null>(null);
+  protected readonly selectedAccountGroup = signal<AccountType | 'all'>('all');
   protected readonly loading = signal(false);
   protected readonly seedingCategories = signal(false);
   protected readonly includeInactive = signal(false);
@@ -78,7 +98,40 @@ export class AccountingAccountsComponent implements OnInit {
     ),
   );
 
+  protected readonly creditCardBillByAccountId = computed(() => {
+    const map = new Map<number, CreditCardBillProjection>();
+    for (const proj of this.creditCardBills()) {
+      map.set(proj.account_id, proj);
+    }
+    return map;
+  });
+
+  protected readonly groupedAccounts = computed<AccountGroup[]>(() => {
+    const selected = this.selectedAccountGroup();
+    const byType = new Map<AccountType, AccountResponse[]>();
+    for (const account of this.accounts()) {
+      if (selected !== 'all' && account.account_type !== selected) {
+        continue;
+      }
+      const list = byType.get(account.account_type) ?? [];
+      list.push(account);
+      byType.set(account.account_type, list);
+    }
+    return ACCOUNT_TYPE_OPTIONS.filter((opt) => (byType.get(opt.value)?.length ?? 0) > 0).map(
+      (opt) => ({
+        type: opt.value,
+        label: opt.label,
+        accounts: byType.get(opt.value) ?? [],
+      }),
+    );
+  });
+
   protected readonly currencySummaries = computed<CurrencyBalanceSummary[]>(() => {
+    const shortTermByCurrency = new Map<Currency, number>();
+    for (const item of this.liquiditySummary()?.currencies ?? []) {
+      shortTermByCurrency.set(item.currency, Number(item.liability_90d));
+    }
+
     const map = new Map<Currency, CurrencyBalanceSummary>();
     for (const account of this.accounts()) {
       if (!account.is_active) {
@@ -86,14 +139,15 @@ export class AccountingAccountsComponent implements OnInit {
       }
       const existing = map.get(account.currency) ?? {
         currency: account.currency,
-        liquidCash: 0,
-        liabilityDebt: 0,
+        cash: 0,
+        shortTermDebt90d: shortTermByCurrency.get(account.currency) ?? 0,
+        totalLiability: 0,
       };
-      const bal = Number(account.current_balance);
+      const bal = Number(account.available_balance ?? account.current_balance);
       if (LIABILITY_ACCOUNT_TYPES.has(account.account_type)) {
-        existing.liabilityDebt += bal;
-      } else {
-        existing.liquidCash += bal;
+        existing.totalLiability += bal;
+      } else if (LIQUID_CASH_ACCOUNT_TYPES.has(account.account_type)) {
+        existing.cash += bal;
       }
       map.set(account.currency, existing);
     }
@@ -108,10 +162,6 @@ export class AccountingAccountsComponent implements OnInit {
     return ACCOUNT_TYPE_LABELS[type];
   }
 
-  protected strategyLabel(strategy: PaymentStrategy): string {
-    return PAYMENT_STRATEGY_LABELS[strategy];
-  }
-
   protected clampUtilization(pct: number | null): number {
     if (pct === null || Number.isNaN(pct)) {
       return 0;
@@ -121,6 +171,31 @@ export class AccountingAccountsComponent implements OnInit {
 
   protected isLiability(type: AccountType): boolean {
     return LIABILITY_ACCOUNT_TYPES.has(type);
+  }
+
+  protected availableCredit(account: AccountResponse): number | null {
+    if (account.account_type !== 'credit_card') {
+      return null;
+    }
+    const limitRaw =
+      account.credit_card_profile?.credit_limit ??
+      this.creditCardBillByAccountId().get(account.id)?.credit_limit;
+    if (limitRaw === null || limitRaw === undefined) {
+      return null;
+    }
+    const debt = Number(account.available_balance ?? account.current_balance);
+    return Math.max(0, Number(limitRaw) - debt);
+  }
+
+  protected groupCount(group: AccountType | 'all'): number {
+    if (group === 'all') {
+      return this.accounts().length;
+    }
+    return this.accounts().filter((account) => account.account_type === group).length;
+  }
+
+  protected onSelectAccountGroup(group: AccountType | 'all' | undefined): void {
+    this.selectedAccountGroup.set(group ?? 'all');
   }
 
   protected openCreditCardProfileDialog(account: AccountResponse): void {
@@ -195,6 +270,14 @@ export class AccountingAccountsComponent implements OnInit {
     });
 
     ref.afterClosed().subscribe((result) => {
+      if (result?.mode === 'deactivate') {
+        this.deactivateAccount(account);
+        return;
+      }
+      if (result?.mode === 'reactivate') {
+        this.reactivateAccount(account);
+        return;
+      }
       if (result?.mode !== 'edit') {
         return;
       }
@@ -208,7 +291,7 @@ export class AccountingAccountsComponent implements OnInit {
     });
   }
 
-  protected deactivateAccount(account: AccountResponse): void {
+  private deactivateAccount(account: AccountResponse): void {
     this.accountingService.deactivateAccount(account.id).subscribe({
       next: () => {
         this.showToast(`Account "${account.name}" deactivated.`);
@@ -218,7 +301,7 @@ export class AccountingAccountsComponent implements OnInit {
     });
   }
 
-  protected reactivateAccount(account: AccountResponse): void {
+  private reactivateAccount(account: AccountResponse): void {
     this.accountingService.updateAccount(account.id, { is_active: true }).subscribe({
       next: () => {
         this.showToast(`Account "${account.name}" reactivated.`);
@@ -252,11 +335,13 @@ export class AccountingAccountsComponent implements OnInit {
       }),
       categories: this.accountingService.getCategories(),
       bills: this.accountingService.getCreditCardBills(),
+      liquidity: this.accountingService.getLiquiditySummary(),
     }).subscribe({
-      next: ({ accounts, categories, bills }) => {
+      next: ({ accounts, categories, bills, liquidity }) => {
         this.accounts.set(accounts);
         this.categories.set(categories);
         this.creditCardBills.set(bills);
+        this.liquiditySummary.set(liquidity);
         this.loading.set(false);
       },
       error: (err) => {
@@ -275,6 +360,15 @@ export class AccountingAccountsComponent implements OnInit {
     });
   }
 
+  private loadLiquiditySummary(): void {
+    this.accountingService.getLiquiditySummary().subscribe({
+      next: (liquidity) => this.liquiditySummary.set(liquidity),
+      error: () => {
+        // Keep previously loaded summary on transient refresh failure.
+      },
+    });
+  }
+
   private loadAccounts(): void {
     this.loading.set(true);
     this.errorMessage.set(null);
@@ -282,6 +376,7 @@ export class AccountingAccountsComponent implements OnInit {
       next: (accounts) => {
         this.accounts.set(accounts);
         this.loading.set(false);
+        this.loadLiquiditySummary();
       },
       error: (err) => {
         this.loading.set(false);

@@ -49,6 +49,9 @@ class AccountUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     institution_name: str | None = Field(default=None, max_length=100)
     account_number_last4: str | None = Field(default=None, pattern=r"^\d{4}$")
+    initial_balance: Decimal | None = Field(
+        default=None, max_digits=12, decimal_places=2
+    )
     safety_buffer: Decimal | None = Field(
         default=None,
         ge=Decimal("0.00"),

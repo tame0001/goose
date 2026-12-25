@@ -33,3 +33,17 @@
 .full-width {
   width: 100%;
 }
+
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-action {
+  margin-right: auto;
+}
+
+.danger-action {
+  color: var(--mat-sys-error);
+}

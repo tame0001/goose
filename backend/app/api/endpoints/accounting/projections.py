@@ -7,6 +7,7 @@ from app.core.database import get_db
 from app.services.accounting_projections import (
     ProjectionAccountNotFoundError,
     ProjectionValidationError,
+    get_liquid_cash_trend,
     get_liquidity_summary,
     project_credit_card_bills,
     simulate_account_cash_flow,
@@ -15,6 +16,7 @@ from shared.enums import Currency
 from shared.schemas.accounting import (
     CashFlowForecastResponse,
     CreditCardBillProjection,
+    LiquidCashTrendResponse,
     LiquiditySummaryResponse,
 )
 
@@ -79,4 +81,28 @@ def read_liquidity_summary(
         db,
         as_of_date=as_of_date,
         currency=currency,
+    )
+
+
+@router.get("/liquid-cash-trend", response_model=LiquidCashTrendResponse)
+def read_liquid_cash_trend(
+    currency: Currency = Query(default=Currency.USD, description="Currency to analyze"),
+    past_days: int = Query(
+        default=30, ge=0, le=180, description="Historical lookback days (0-180)"
+    ),
+    future_days: int = Query(
+        default=30, ge=1, le=180, description="Forward projection days (1-180)"
+    ),
+    as_of_date: datetime.date | None = Query(
+        default=None, description="Reference date dividing actuals and projection"
+    ),
+    db: Session = Depends(get_db),
+):
+    """Return combined historical and projected aggregate liquid cash trajectory."""
+    return get_liquid_cash_trend(
+        db,
+        currency=currency,
+        past_days=past_days,
+        future_days=future_days,
+        as_of_date=as_of_date,
     )

@@ -12,6 +12,14 @@ CashFlowEventType = Literal[
     "recurring_transfer_in",
     "recurring_transfer_out",
     "credit_card_payment",
+    "historical_income",
+    "historical_expense",
+    "historical_transfer_in",
+    "historical_transfer_out",
+    "pending_income",
+    "pending_expense",
+    "pending_transfer_in",
+    "pending_transfer_out",
 ]
 
 
@@ -103,3 +111,39 @@ class CurrencyLiquiditySummary(BaseModel):
 class LiquiditySummaryResponse(BaseModel):
     as_of_date: datetime.date
     currencies: list[CurrencyLiquiditySummary]
+
+
+class LiquidCashTrendEvent(BaseModel):
+    label: str
+    event_type: CashFlowEventType
+    amount: Decimal
+    signed_delta: Decimal
+    account_name: str | None = None
+
+
+class LiquidCashTrendPoint(BaseModel):
+    date: datetime.date
+    ending_balance: Decimal
+    inflows: Decimal
+    outflows: Decimal
+    net_delta: Decimal
+    is_projected: bool
+    below_safety_buffer: bool
+    below_zero: bool
+    events: list[LiquidCashTrendEvent]
+
+
+class LiquidCashTrendResponse(BaseModel):
+    currency: Currency
+    as_of_date: datetime.date
+    start_date: datetime.date
+    end_date: datetime.date
+    past_days: int
+    future_days: int
+    current_liquid_cash: Decimal
+    total_safety_buffer: Decimal
+    min_projected_balance: Decimal
+    min_projected_date: datetime.date
+    has_overdraft_risk: bool
+    has_low_balance_risk: bool
+    timeline: list[LiquidCashTrendPoint]

@@ -41,6 +41,13 @@ export const accountingRoutes: Routes = [
             (m) => m.AccountingRecurringComponent,
           ),
       },
+      {
+        path: 'settings',
+        loadComponent: () =>
+          import('./settings/accounting-settings.component').then(
+            (m) => m.AccountingSettingsComponent,
+          ),
+      },
       { path: '', redirectTo: 'overview', pathMatch: 'full' },
     ],
   },

@@ -68,6 +68,12 @@ export const ACCOUNT_TYPE_OPTIONS: { value: AccountType; label: string }[] = [
   { value: 'loan', label: 'Loan' },
 ];
 
+export const LIQUID_CASH_ACCOUNT_TYPES: ReadonlySet<AccountType> = new Set<AccountType>([
+  'checking',
+  'savings',
+  'cash',
+]);
+
 export const LIABILITY_ACCOUNT_TYPES: ReadonlySet<AccountType> = new Set<AccountType>([
   'credit_card',
   'loan',
@@ -87,6 +93,7 @@ export interface AccountUpdateRequest {
   name?: string;
   institution_name?: string | null;
   account_number_last4?: string | null;
+  initial_balance?: string;
   safety_buffer?: string;
   is_active?: boolean;
 }
@@ -410,7 +417,15 @@ export type CashFlowEventType =
   | 'recurring_expense'
   | 'recurring_transfer_in'
   | 'recurring_transfer_out'
-  | 'credit_card_payment';
+  | 'credit_card_payment'
+  | 'historical_income'
+  | 'historical_expense'
+  | 'historical_transfer_in'
+  | 'historical_transfer_out'
+  | 'pending_income'
+  | 'pending_expense'
+  | 'pending_transfer_in'
+  | 'pending_transfer_out';
 
 export interface CashFlowEventItem {
   label: string;
@@ -473,4 +488,40 @@ export interface CurrencyLiquiditySummary {
 export interface LiquiditySummaryResponse {
   as_of_date: string;
   currencies: CurrencyLiquiditySummary[];
+}
+
+export interface LiquidCashTrendEvent {
+  label: string;
+  event_type: CashFlowEventType;
+  amount: string;
+  signed_delta: string;
+  account_name: string | null;
+}
+
+export interface LiquidCashTrendPoint {
+  date: string;
+  ending_balance: string;
+  inflows: string;
+  outflows: string;
+  net_delta: string;
+  is_projected: boolean;
+  below_safety_buffer: boolean;
+  below_zero: boolean;
+  events: LiquidCashTrendEvent[];
+}
+
+export interface LiquidCashTrendResponse {
+  currency: Currency;
+  as_of_date: string;
+  start_date: string;
+  end_date: string;
+  past_days: number;
+  future_days: number;
+  current_liquid_cash: string;
+  total_safety_buffer: string;
+  min_projected_balance: string;
+  min_projected_date: string;
+  has_overdraft_risk: boolean;
+  has_low_balance_risk: boolean;
+  timeline: LiquidCashTrendPoint[];
 }

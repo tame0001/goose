@@ -1,0 +1,76 @@
+<h2 mat-dialog-title>{{ dialogTitle() }}</h2>
+
+<form [formGroup]="form" (ngSubmit)="onSubmit()">
+  <mat-dialog-content class="dialog-fields">
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Type (Level 1)</mat-label>
+        <mat-select formControlName="category_type">
+          @for (opt of typeOptions; track opt.value) {
+            <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Parent Group (Level 2)</mat-label>
+        <mat-select formControlName="parent_id">
+          <mat-option [value]="null">None (Level 2 Group)</mat-option>
+          @for (group of availableParents(); track group.id) {
+            <mat-option [value]="group.id">{{ group.name }}</mat-option>
+          }
+        </mat-select>
+        @if (hasChildren) {
+          <mat-hint>Contains subcategories</mat-hint>
+        }
+      </mat-form-field>
+    </div>
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Name</mat-label>
+      <input matInput formControlName="name" placeholder="e.g. Food & Dining or Groceries" />
+      @if (form.controls.name.hasError('required')) {
+        <mat-error>Name is required</mat-error>
+      } @else if (form.controls.name.hasError('maxlength')) {
+        <mat-error>Name must be at most 100 characters</mat-error>
+      }
+    </mat-form-field>
+
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Icon Name</mat-label>
+        <input matInput formControlName="icon" placeholder="e.g. restaurant" />
+        @if (iconPreview(); as iconName) {
+          <mat-icon matSuffix aria-hidden="true">{{ iconName }}</mat-icon>
+        }
+        <mat-hint>Optional Material icon</mat-hint>
+        @if (form.controls.icon.hasError('maxlength')) {
+          <mat-error>At most 50 characters</mat-error>
+        }
+      </mat-form-field>
+
+      @if (selectedType() === 'expense') {
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Monthly Budget</mat-label>
+          <input
+            matInput
+            formControlName="monthly_budget"
+            inputmode="decimal"
+            placeholder="Optional"
+          />
+          <mat-hint>Leave blank for no target</mat-hint>
+          @if (form.controls.monthly_budget.hasError('amount')) {
+            <mat-error>Non-negative amount (max 2 decimals)</mat-error>
+          }
+        </mat-form-field>
+      }
+    </div>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end">
+    <button type="button" mat-button (click)="onCancel()">Cancel</button>
+    <button type="submit" mat-flat-button [disabled]="form.invalid">
+      {{ isEditMode ? 'Save Changes' : 'Create' }}
+    </button>
+  </mat-dialog-actions>
+</form>

@@ -11,6 +11,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
 import {
   ACCOUNT_TYPE_OPTIONS,
   AccountCreateRequest,
@@ -27,7 +28,9 @@ export interface AccountFormDialogData {
 
 export type AccountFormDialogResult =
   | { mode: 'create'; payload: AccountCreateRequest }
-  | { mode: 'edit'; accountId: number; payload: AccountUpdateRequest };
+  | { mode: 'edit'; accountId: number; payload: AccountUpdateRequest }
+  | { mode: 'deactivate'; accountId: number }
+  | { mode: 'reactivate'; accountId: number };
 
 function nonBlankValidator(control: AbstractControl): ValidationErrors | null {
   const value = control.value;
@@ -54,6 +57,7 @@ function optionalLast4Validator(control: AbstractControl): ValidationErrors | nu
     MatInputModule,
     MatSelectModule,
     MatButtonModule,
+    MatIconModule,
   ],
   templateUrl: './account-form-dialog.component.html',
   styleUrl: './account-form-dialog.component.scss',
@@ -110,6 +114,20 @@ export class AccountFormDialogComponent {
     this.dialogRef.close();
   }
 
+  onDeactivate(): void {
+    if (!this.editingAccount) {
+      return;
+    }
+    this.dialogRef.close({ mode: 'deactivate', accountId: this.editingAccount.id });
+  }
+
+  onReactivate(): void {
+    if (!this.editingAccount) {
+      return;
+    }
+    this.dialogRef.close({ mode: 'reactivate', accountId: this.editingAccount.id });
+  }
+
   onSubmit(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -126,6 +144,7 @@ export class AccountFormDialogComponent {
         name: raw.name!.trim(),
         institution_name: institution,
         account_number_last4: last4,
+        initial_balance: (raw.initial_balance ?? '0.00').trim(),
         safety_buffer: safetyBuffer,
       };
       this.dialogRef.close({ mode: 'edit', accountId: this.editingAccount.id, payload });

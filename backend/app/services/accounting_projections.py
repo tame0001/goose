@@ -7,7 +7,9 @@ from sqlmodel import Session, col, or_, select
 from app.services.accounting_ledger import (
     CLEARED_STATUSES,
     LIABILITY_ACCOUNT_TYPES,
+    LIQUID_CASH_ACCOUNT_TYPES,
     calculate_pending_deltas,
+    compute_balance_delta,
 )
 from app.services.accounting_recurring import advance_due_date
 from models import (
@@ -31,6 +33,9 @@ from shared.schemas.accounting import (
     CreditCardCycleBill,
     CurrencyLiquiditySummary,
     DailyCashFlowPoint,
+    LiquidCashTrendEvent,
+    LiquidCashTrendPoint,
+    LiquidCashTrendResponse,
     LiquiditySummaryResponse,
 )
 
@@ -608,7 +613,7 @@ def _calculate_upcoming_liabilities(
             cc_accounts.append(acct)
             cc_ids.add(acct.id)
             total_cc_debt += acct.current_balance + pending_deltas.get(acct.id, ZERO)
-        elif acct.account_type not in LIABILITY_ACCOUNT_TYPES:
+        elif acct.account_type in LIQUID_CASH_ACCOUNT_TYPES:
             depository_ids.add(acct.id)
 
     short_horizons = [h for h in sorted_horizons if h < FULL_CC_DEBT_HORIZON_THRESHOLD]
@@ -724,7 +729,7 @@ def get_liquidity_summary(
         snapshots: list[AccountLiquiditySnapshot] = []
 
         for acct in curr_accounts:
-            if acct.id is None or acct.account_type in LIABILITY_ACCOUNT_TYPES:
+            if acct.id is None or acct.account_type not in LIQUID_CASH_ACCOUNT_TYPES:
                 continue
             available = acct.current_balance + pending_deltas.get(acct.id, ZERO)
             total_liquid += available
@@ -763,3 +768,390 @@ def get_liquidity_summary(
         )
 
     return LiquiditySummaryResponse(as_of_date=today, currencies=summaries)
+
+
+def _liquid_cash_tx_delta(
+    tx: AccountingTransaction,
+    liquid_accounts_by_id: dict[int, AccountingAccount],
+) -> tuple[Decimal, AccountingAccount | None, bool]:
+    """Return (signed_delta, primary_liquid_account, is_destination) for liquid cash."""
+    src_acct = liquid_accounts_by_id.get(tx.account_id)
+    dst_acct = (
+        liquid_accounts_by_id.get(tx.destination_account_id)
+        if tx.destination_account_id is not None
+        else None
+    )
+    if (
+        tx.transaction_type == TransactionType.TRANSFER
+        and src_acct is not None
+        and dst_acct is not None
+    ):
+        return ZERO, src_acct, False
+
+    delta = ZERO
+    primary: AccountingAccount | None = None
+    is_dest = False
+    if src_acct is not None:
+        delta += compute_balance_delta(
+            src_acct.account_type,
+            tx.transaction_type,
+            tx.amount,
+            is_destination=False,
+        )
+        primary = src_acct
+        is_dest = False
+    if dst_acct is not None:
+        delta += compute_balance_delta(
+            dst_acct.account_type,
+            tx.transaction_type,
+            tx.amount,
+            is_destination=True,
+        )
+        if primary is None:
+            primary = dst_acct
+            is_dest = True
+    return delta, primary, is_dest
+
+
+def get_liquid_cash_trend(
+    session: Session,
+    *,
+    currency: Currency = Currency.USD,
+    past_days: int = 30,
+    future_days: int = 30,
+    as_of_date: datetime.date | None = None,
+) -> LiquidCashTrendResponse:
+    """Build combined historical (-past_days..today) and projected (today..+future_days) liquid cash curve."""
+    today = as_of_date or datetime.date.today()
+    start_date = today - datetime.timedelta(days=past_days)
+    end_date = today + datetime.timedelta(days=future_days)
+
+    liquid_accounts = list(
+        session.exec(
+            select(AccountingAccount)
+            .where(col(AccountingAccount.is_active).is_(True))
+            .where(AccountingAccount.currency == currency)
+            .where(col(AccountingAccount.account_type).in_(LIQUID_CASH_ACCOUNT_TYPES))
+            .order_by(col(AccountingAccount.id))
+        ).all()
+    )
+    liquid_accounts_by_id: dict[int, AccountingAccount] = {
+        a.id: a for a in liquid_accounts if a.id is not None
+    }
+    liquid_ids = list(liquid_accounts_by_id.keys())
+    total_safety_buffer = sum((a.safety_buffer for a in liquid_accounts), ZERO)
+
+    if not liquid_ids:
+        empty_timeline = [
+            LiquidCashTrendPoint(
+                date=start_date + datetime.timedelta(days=offset),
+                ending_balance=ZERO,
+                inflows=ZERO,
+                outflows=ZERO,
+                net_delta=ZERO,
+                is_projected=(start_date + datetime.timedelta(days=offset)) > today,
+                below_safety_buffer=False,
+                below_zero=False,
+                events=[],
+            )
+            for offset in range(past_days + future_days + 1)
+        ]
+        return LiquidCashTrendResponse(
+            currency=currency,
+            as_of_date=today,
+            start_date=start_date,
+            end_date=end_date,
+            past_days=past_days,
+            future_days=future_days,
+            current_liquid_cash=ZERO,
+            total_safety_buffer=ZERO,
+            min_projected_balance=ZERO,
+            min_projected_date=today,
+            has_overdraft_risk=False,
+            has_low_balance_risk=False,
+            timeline=empty_timeline,
+        )
+
+    cleared_total_now = sum((a.current_balance for a in liquid_accounts), ZERO)
+    txs = list(
+        session.exec(
+            select(AccountingTransaction).where(
+                or_(
+                    col(AccountingTransaction.account_id).in_(liquid_ids),
+                    col(AccountingTransaction.destination_account_id).in_(liquid_ids),
+                )
+            )
+        ).all()
+    )
+
+    cleared_after_today = ZERO
+    pending_total = ZERO
+    historical_deltas_by_date: dict[datetime.date, Decimal] = {}
+    events_by_date: dict[datetime.date, list[LiquidCashTrendEvent]] = {}
+
+    for tx in txs:
+        delta, primary_acct, is_dest = _liquid_cash_tx_delta(tx, liquid_accounts_by_id)
+        if delta == ZERO:
+            continue
+
+        acct_name = primary_acct.name if primary_acct is not None else None
+        if tx.status in CLEARED_STATUSES:
+            if tx.transaction_date > today:
+                cleared_after_today += delta
+            elif start_date <= tx.transaction_date <= today:
+                historical_deltas_by_date[tx.transaction_date] = (
+                    historical_deltas_by_date.get(tx.transaction_date, ZERO) + delta
+                )
+                if tx.transaction_type == TransactionType.TRANSFER:
+                    ev_type = (
+                        "historical_transfer_in"
+                        if is_dest
+                        else "historical_transfer_out"
+                    )
+                elif delta > ZERO:
+                    ev_type = "historical_income"
+                else:
+                    ev_type = "historical_expense"
+                events_by_date.setdefault(tx.transaction_date, []).append(
+                    LiquidCashTrendEvent(
+                        label=tx.payee,
+                        event_type=ev_type,
+                        amount=abs(delta),
+                        signed_delta=delta,
+                        account_name=acct_name,
+                    )
+                )
+        elif tx.status == TransactionStatus.PENDING:
+            pending_total += delta
+            if tx.transaction_type == TransactionType.TRANSFER:
+                ev_type = "pending_transfer_in" if is_dest else "pending_transfer_out"
+            elif delta > ZERO:
+                ev_type = "pending_income"
+            else:
+                ev_type = "pending_expense"
+            events_by_date.setdefault(today, []).append(
+                LiquidCashTrendEvent(
+                    label=f"{tx.payee} (Pending)",
+                    event_type=ev_type,
+                    amount=abs(delta),
+                    signed_delta=delta,
+                    account_name=acct_name,
+                )
+            )
+
+    cleared_as_of_today = cleared_total_now - cleared_after_today
+    current_liquid_cash = cleared_as_of_today + pending_total
+
+    hist_cleared: dict[datetime.date, Decimal] = {today: cleared_as_of_today}
+    for offset in range(1, past_days + 1):
+        d = today - datetime.timedelta(days=offset)
+        next_d = d + datetime.timedelta(days=1)
+        hist_cleared[d] = hist_cleared[next_d] - historical_deltas_by_date.get(
+            next_d, ZERO
+        )
+
+    projected_events_by_date: dict[datetime.date, list[LiquidCashTrendEvent]] = {}
+    profiled_cc_ids = set(session.exec(select(CreditCardProfile.account_id)).all())
+
+    rules = list(
+        session.exec(
+            select(RecurringTransaction)
+            .where(col(RecurringTransaction.is_active).is_(True))
+            .where(
+                or_(
+                    col(RecurringTransaction.account_id).in_(liquid_ids),
+                    col(RecurringTransaction.destination_account_id).in_(liquid_ids),
+                )
+            )
+        ).all()
+    )
+    rule_ids = [r.id for r in rules if r.id is not None]
+    posted_keys: set[tuple[int, datetime.date]] = set()
+    if rule_ids:
+        posted_rows = session.exec(
+            select(
+                col(AccountingTransaction.recurring_rule_id),
+                col(AccountingTransaction.scheduled_date),
+            )
+            .where(col(AccountingTransaction.recurring_rule_id).in_(rule_ids))
+            .where(col(AccountingTransaction.scheduled_date).is_not(None))
+        ).all()
+        posted_keys = {
+            (r_id, s_date)
+            for r_id, s_date in posted_rows
+            if r_id is not None and s_date is not None
+        }
+
+    liquid_id_set = set(liquid_ids)
+    for rule in rules:
+        if rule.id is None:
+            continue
+        cursor = rule.next_due_date
+        guard = 0
+        while cursor <= end_date and guard < future_days + 100:
+            guard += 1
+            if rule.end_date is not None and cursor > rule.end_date:
+                break
+            if cursor >= today and (rule.id, cursor) not in posted_keys:
+                event: LiquidCashTrendEvent | None = None
+                if (
+                    rule.transaction_type == TransactionType.EXPENSE
+                    and rule.account_id in liquid_id_set
+                ):
+                    event = LiquidCashTrendEvent(
+                        label=rule.name,
+                        event_type="recurring_expense",
+                        amount=rule.expected_amount,
+                        signed_delta=-rule.expected_amount,
+                        account_name=liquid_accounts_by_id[rule.account_id].name,
+                    )
+                elif (
+                    rule.transaction_type == TransactionType.INCOME
+                    and rule.account_id in liquid_id_set
+                ):
+                    event = LiquidCashTrendEvent(
+                        label=rule.name,
+                        event_type="recurring_income",
+                        amount=rule.expected_amount,
+                        signed_delta=rule.expected_amount,
+                        account_name=liquid_accounts_by_id[rule.account_id].name,
+                    )
+                elif rule.transaction_type == TransactionType.TRANSFER:
+                    src_in = rule.account_id in liquid_id_set
+                    dst_in = (
+                        rule.destination_account_id is not None
+                        and rule.destination_account_id in liquid_id_set
+                    )
+                    if src_in and not dst_in:
+                        if rule.destination_account_id not in profiled_cc_ids:
+                            event = LiquidCashTrendEvent(
+                                label=rule.name,
+                                event_type="recurring_transfer_out",
+                                amount=rule.expected_amount,
+                                signed_delta=-rule.expected_amount,
+                                account_name=liquid_accounts_by_id[
+                                    rule.account_id
+                                ].name,
+                            )
+                    elif (
+                        dst_in
+                        and not src_in
+                        and rule.destination_account_id is not None
+                    ):
+                        event = LiquidCashTrendEvent(
+                            label=rule.name,
+                            event_type="recurring_transfer_in",
+                            amount=rule.expected_amount,
+                            signed_delta=rule.expected_amount,
+                            account_name=liquid_accounts_by_id[
+                                rule.destination_account_id
+                            ].name,
+                        )
+                if event is not None:
+                    projected_events_by_date.setdefault(cursor, []).append(event)
+            cursor = advance_due_date(
+                cursor,
+                rule.frequency,
+                day_of_month=rule.day_of_month,
+                start_date=rule.start_date,
+            )
+
+    cc_projections = project_credit_card_bills(
+        session,
+        as_of_date=today,
+        currency=currency,
+    )
+    for proj in cc_projections:
+        if (
+            proj.payment_account_id is not None
+            and proj.payment_account_id not in liquid_id_set
+        ):
+            continue
+        for bill in proj.bills:
+            if (
+                bill.projected_payment_amount > ZERO
+                and today <= bill.payment_due_date <= end_date
+            ):
+                cycle_label = "Closed" if bill.cycle_status == "closed" else "Open"
+                projected_events_by_date.setdefault(bill.payment_due_date, []).append(
+                    LiquidCashTrendEvent(
+                        label=f"{proj.account_name} ({cycle_label} Statement)",
+                        event_type="credit_card_payment",
+                        amount=bill.projected_payment_amount,
+                        signed_delta=-bill.projected_payment_amount,
+                        account_name=proj.payment_account_name,
+                    )
+                )
+
+    timeline: list[LiquidCashTrendPoint] = []
+    running = current_liquid_cash
+    total_days = past_days + future_days
+    for offset in range(total_days + 1):
+        day = start_date + datetime.timedelta(days=offset)
+        if day < today:
+            day_events = events_by_date.get(day, [])
+            inflows = sum(
+                (ev.amount for ev in day_events if ev.signed_delta > ZERO), ZERO
+            )
+            outflows = sum(
+                (ev.amount for ev in day_events if ev.signed_delta < ZERO), ZERO
+            )
+            ending = hist_cleared[day]
+            is_projected = False
+        elif day == today:
+            today_projected = projected_events_by_date.get(today, [])
+            day_events = events_by_date.get(today, []) + today_projected
+            inflows = sum(
+                (ev.amount for ev in day_events if ev.signed_delta > ZERO), ZERO
+            )
+            outflows = sum(
+                (ev.amount for ev in day_events if ev.signed_delta < ZERO), ZERO
+            )
+            today_proj_delta = sum((ev.signed_delta for ev in today_projected), ZERO)
+            ending = current_liquid_cash + today_proj_delta
+            running = ending
+            is_projected = False
+        else:
+            day_events = projected_events_by_date.get(day, [])
+            inflows = sum(
+                (ev.amount for ev in day_events if ev.signed_delta > ZERO), ZERO
+            )
+            outflows = sum(
+                (ev.amount for ev in day_events if ev.signed_delta < ZERO), ZERO
+            )
+            ending = running + inflows - outflows
+            running = ending
+            is_projected = True
+
+        timeline.append(
+            LiquidCashTrendPoint(
+                date=day,
+                ending_balance=ending,
+                inflows=inflows,
+                outflows=outflows,
+                net_delta=inflows - outflows,
+                is_projected=is_projected,
+                below_safety_buffer=ending < total_safety_buffer,
+                below_zero=ending < ZERO,
+                events=day_events,
+            )
+        )
+
+    future_points = [pt for pt in timeline if pt.date >= today]
+    min_point = min(future_points, key=lambda pt: (pt.ending_balance, pt.date))
+
+    return LiquidCashTrendResponse(
+        currency=currency,
+        as_of_date=today,
+        start_date=start_date,
+        end_date=end_date,
+        past_days=past_days,
+        future_days=future_days,
+        current_liquid_cash=current_liquid_cash,
+        total_safety_buffer=total_safety_buffer,
+        min_projected_balance=min_point.ending_balance,
+        min_projected_date=min_point.date,
+        has_overdraft_risk=any(pt.below_zero for pt in future_points),
+        has_low_balance_risk=any(pt.below_safety_buffer for pt in future_points),
+        timeline=timeline,
+    )

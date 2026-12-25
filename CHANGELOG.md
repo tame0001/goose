@@ -9,13 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Web & Tooling (`web/`, `scripts/`):** Added a version badge next to the Goose brand in the top bar (`web/src/app/core/version.ts`, automatically synced by `scripts/set_version.py`).
+- **Full Stack (`shared/`, `backend/`, `web/`):** Added the 60-day Liquid Cash Trend & Projection endpoint (`GET /api/v1/accounting/projections/liquid-cash-trend`, `-30d` actuals to `+30d` projected with itemized daily events), installed Apache ECharts (`echarts/core`) with a reusable SSR-safe `<app-echart>` wrapper, and added a full-width blue Liquid Cash chart on `/accounting/overview` with green inflow / red outflow markers and rich hover tooltips.
+- **Web (`web/`):** Added a dedicated **Settings** tab (`/accounting/settings`) housing the Transaction Categories manager with expandable Level 2 groups (collapsed by default), Level 3 subcategory CRUD, live Material icon preview, and always-available idempotent **Seed Defaults**.
 
 ### Changed
 - **Web (`web/`):** Updated `web/public/favicon.svg` to render the navbar's `🪿` goose emoji.
 - **Full Stack (`shared/`, `backend/`, `web/`):** Replaced **30d Safe-to-Spend**, **Lowest 30d Balance**, and posted-only **Credit Card Debt** KPIs with **90d Total Liability** and a consolidated **Cash Ratio** card (`30d` / `90d` / `365d` horizons) on `/accounting/overview` (`GET /projections/liquidity-summary`), backed by unified horizon-based liability and cash-ratio helpers.
+- **Full Stack (`backend/`, `web/`):** Standardized the **Liquid Cash** definition (`LIQUID_CASH_ACCOUNT_TYPES`: `checking`, `savings`, `cash`), excluding `investment_cash` from liquidity KPIs, the 60-day chart, and the `/accounting/accounts` Cash summary.
+- **Web (`web/`):** Updated `/accounting/accounts` currency summary cards to show **Cash** (incl. pending), **Short-Term Debt (90d)**, and **Total Liability**, added an account-group filter bar with grouped account-type sections, merged credit card bill projections & utilization directly into each credit card's card, and moved **Deactivate** / **Reactivate** buttons into the **Edit Account** dialog.
+- **Backend (`backend/`):** Allowed deleting default seeded categories in `delete_category` as long as they have no subcategories, transactions, or recurring rules; split default income seeds into **Active Income** (`work`), **Investment Income** (`trending_up`), and **Rewards & Other Income** (`redeem`).
+- **Web (`web/`):** Upgraded transaction and recurring category dropdowns to grouped `<mat-optgroup>` menus organized by Level 2 parent group.
 
 ### Removed
 - **Full Stack (`shared/`, `backend/`, `web/`):** Removed `_discretionary_estimate`, `CreditCardCycleBill.discretionary_estimate`, `include_discretionary_*` projection query parameters, and both discretionary-estimate UI toggles so credit card and cash-flow projections strictly reflect logged transactions and scheduled recurring rules.
+- **Web (`web/`):** Replaced the per-account cash-flow table, summary/buffer strip, safety-buffer chart line, and **Upcoming Obligations** panel on `/accounting/overview` with the full-width 60-day Liquid Cash chart.
 
 ### Fixed
 - **Backend (`backend/`):** Updated `project_credit_card_bills` so unpaid prior/opening credit card balances (including `initial_balance`) project as the **Closed Statement** payment due (or carry into the open cycle if past due) and clear automatically as transfer payments are posted.

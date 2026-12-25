@@ -146,11 +146,14 @@ def update_account(
         raise AccountNotFoundError(f"Account {account_id} not found")
 
     updates = account_in.model_dump(exclude_unset=True)
-    for field in ("name", "safety_buffer", "is_active"):
+    for field in ("name", "initial_balance", "safety_buffer", "is_active"):
         if field in updates and updates[field] is None:
             raise InvalidAccountUpdateError(f"Field '{field}' cannot be null")
 
     if updates:
+        if "initial_balance" in updates:
+            delta = updates["initial_balance"] - account.initial_balance
+            account.current_balance = account.current_balance + delta
         account.sqlmodel_update(updates)
         session.add(account)
         session.commit()

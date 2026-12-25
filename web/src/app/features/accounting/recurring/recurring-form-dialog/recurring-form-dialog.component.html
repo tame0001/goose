@@ -59,8 +59,13 @@
           <mat-label>Category</mat-label>
           <mat-select formControlName="category_id">
             <mat-option [value]="null">Uncategorized</mat-option>
-            @for (cat of filteredCategories(); track cat.id) {
-              <mat-option [value]="cat.id">{{ cat.label }}</mat-option>
+            @for (group of groupedCategories(); track group.parent.id) {
+              <mat-optgroup [label]="group.parent.name">
+                <mat-option [value]="group.parent.id">{{ group.parent.name }} (General)</mat-option>
+                @for (child of group.children; track child.id) {
+                  <mat-option [value]="child.id">{{ child.name }}</mat-option>
+                }
+              </mat-optgroup>
             }
           </mat-select>
         </mat-form-field>

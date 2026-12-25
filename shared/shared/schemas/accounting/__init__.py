@@ -30,6 +30,9 @@ from shared.schemas.accounting.projection import (
     CreditCardCycleBill,
     CurrencyLiquiditySummary,
     DailyCashFlowPoint,
+    LiquidCashTrendEvent,
+    LiquidCashTrendPoint,
+    LiquidCashTrendResponse,
     LiquiditySummaryResponse,
 )
 from shared.schemas.accounting.recurring import (
@@ -70,6 +73,9 @@ __all__ = [
     "CreditCardProfileUpsertRequest",
     "CurrencyLiquiditySummary",
     "DailyCashFlowPoint",
+    "LiquidCashTrendEvent",
+    "LiquidCashTrendPoint",
+    "LiquidCashTrendResponse",
     "LiquiditySummaryResponse",
     "MonthlyBreakdownPoint",
     "MonthlyBreakdownResponse",

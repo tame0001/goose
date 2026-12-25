@@ -60,7 +60,7 @@ const MOCK_ACCOUNTS: AccountResponse[] = [
     safety_buffer: '0.00',
     initial_balance: '0.00',
     current_balance: '4500.00',
-    available_balance: '4500.00',
+    available_balance: '4700.00',
     is_active: true,
     created_at: '2026-12-20T00:00:00Z',
   },
@@ -88,6 +88,37 @@ describe('AccountingAccountsComponent', () => {
     updateAccount: vi.fn(),
     deactivateAccount: vi.fn(),
     getCreditCardBills: vi.fn(() => of(MOCK_BILLS)),
+    getLiquiditySummary: vi.fn(() =>
+      of({
+        as_of_date: '2026-12-25',
+        currencies: [
+          {
+            currency: 'USD' as const,
+            total_liquid_cash: '2400.00',
+            total_credit_card_debt: '0.00',
+            liability_30d: '200.00',
+            liability_90d: '593.18',
+            liability_365d: '1800.00',
+            cash_ratio_30d: 12,
+            cash_ratio_90d: 4.05,
+            cash_ratio_365d: 1.33,
+            accounts: [],
+          },
+          {
+            currency: 'THB' as const,
+            total_liquid_cash: '0.00',
+            total_credit_card_debt: '4500.00',
+            liability_30d: '4500.00',
+            liability_90d: '4500.00',
+            liability_365d: '4500.00',
+            cash_ratio_30d: 0,
+            cash_ratio_90d: 0,
+            cash_ratio_365d: 0,
+            accounts: [],
+          },
+        ],
+      }),
+    ),
     upsertCreditCardProfile: vi.fn(() =>
       of({
         id: 1,
@@ -118,13 +149,47 @@ describe('AccountingAccountsComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    const text = ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toContain('USD Summary');
     expect(text).toContain('THB Summary');
+    expect(text).toContain('Cash');
+    expect(text).toContain('Short-Term Debt (90d)');
+    expect(text).toContain('Total Liability');
+    expect(text).toContain('$2,400.00');
+    expect(text).toContain('$593.18');
     expect(text).toContain('Main Checking');
     expect(text).toContain('KBank Card');
     expect(text).toContain('Available (incl. pending)');
     expect(text).toContain('Seed Default Categories');
+  });
+
+  it('groups accounts by type and filters by selected account group', async () => {
+    const fixture = TestBed.createComponent(AccountingAccountsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const headingsAll = Array.from(el.querySelectorAll('.group-heading')).map((h) =>
+      (h.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    );
+    expect(headingsAll).toEqual(['Checking (1)', 'Credit Card (1)']);
+
+    const comp = fixture.componentInstance as unknown as {
+      onSelectAccountGroup: (group: 'all' | 'credit_card' | 'savings' | undefined) => void;
+    };
+
+    comp.onSelectAccountGroup('credit_card');
+    fixture.detectChanges();
+    const headingsCard = Array.from(el.querySelectorAll('.group-heading')).map((h) =>
+      (h.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    );
+    expect(headingsCard).toEqual(['Credit Card (1)']);
+    expect(el.textContent).not.toContain('Main Checking');
+
+    comp.onSelectAccountGroup('savings');
+    fixture.detectChanges();
+    expect(el.querySelectorAll('.group-heading').length).toBe(0);
+    expect((el.textContent ?? '').replace(/\s+/g, ' ')).toContain('No Savings accounts yet.');
   });
 
   it('reloads accounts with includeInactive when toggled', async () => {
@@ -175,10 +240,20 @@ describe('AccountingAccountsComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    const text = ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
-    expect(text).toContain('Credit Card Bill Projections');
-    expect(text).toContain('High (≥30%)');
-    expect(text).toContain('Open Cycle');
+    const el = fixture.nativeElement as HTMLElement;
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).not.toContain('Credit Card Bill Projections');
+    const cardEls = Array.from(el.querySelectorAll('.account-card'));
+    const kbankCard = cardEls.find((card) => (card.textContent ?? '').includes('KBank Card'));
+    expect(kbankCard).toBeDefined();
+    const kbankText = (kbankCard?.textContent ?? '').replace(/\s+/g, ' ');
+    expect(kbankText).toContain('Total Debt (incl. pending)');
+    expect(kbankText).not.toContain('Available (incl. pending)');
+    expect(kbankText).toContain('Available Credit');
+    expect(kbankText).toContain('5,300.00');
+    expect(kbankText).toContain('High (≥30%)');
+    expect(kbankText).toContain('Open Cycle');
+    expect(kbankText).toContain('Projected Payment');
 
     const component = fixture.componentInstance as unknown as {
       openCreditCardProfileDialog: (account: AccountResponse) => void;

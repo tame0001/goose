@@ -121,25 +121,57 @@ export class RecurringFormDialogComponent {
     );
   });
 
-  protected readonly filteredCategories = computed(() => {
+  protected readonly groupedCategories = computed(() => {
     const type = this.selectedType();
     if (type === 'transfer') {
       return [];
     }
-    const nameById = new Map<number, string>();
-    for (const cat of this.data.categories) {
-      nameById.set(cat.id, cat.name);
+    const matching = this.data.categories.filter((cat) => cat.category_type === type);
+    const parentIds = new Set(matching.filter((c) => c.parent_id === null).map((c) => c.id));
+    const childrenByParent = new Map<number, CategoryResponse[]>();
+    const orphans: CategoryResponse[] = [];
+
+    for (const cat of matching) {
+      if (cat.parent_id === null) {
+        continue;
+      }
+      if (parentIds.has(cat.parent_id)) {
+        const list = childrenByParent.get(cat.parent_id) ?? [];
+        list.push(cat);
+        childrenByParent.set(cat.parent_id, list);
+      } else {
+        orphans.push(cat);
+      }
     }
-    return this.data.categories
-      .filter((cat) => cat.category_type === type)
-      .map((cat) => ({
-        id: cat.id,
-        label:
-          cat.parent_id !== null && nameById.has(cat.parent_id)
-            ? `${nameById.get(cat.parent_id)} › ${cat.name}`
-            : cat.name,
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label));
+
+    const groups = matching
+      .filter((c) => c.parent_id === null)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((parent) => ({
+        parent,
+        children: (childrenByParent.get(parent.id) ?? []).sort((a, b) =>
+          a.name.localeCompare(b.name),
+        ),
+      }));
+
+    if (orphans.length > 0) {
+      for (const orphan of orphans.sort((a, b) => a.name.localeCompare(b.name))) {
+        groups.push({ parent: orphan, children: [] });
+      }
+    }
+
+    return groups;
+  });
+
+  private readonly validCategoryIds = computed(() => {
+    const ids = new Set<number>();
+    for (const group of this.groupedCategories()) {
+      ids.add(group.parent.id);
+      for (const child of group.children) {
+        ids.add(child.id);
+      }
+    }
+    return ids;
   });
 
   protected readonly form = this.fb.group({
@@ -180,7 +212,7 @@ export class RecurringFormDialogComponent {
       }
       this.form.controls.destination_account_id.setValue(null);
       const currentCat = this.form.controls.category_id.value;
-      if (currentCat !== null && !this.filteredCategories().some((c) => c.id === currentCat)) {
+      if (currentCat !== null && !this.validCategoryIds().has(currentCat)) {
         this.form.controls.category_id.setValue(null);
       }
     });

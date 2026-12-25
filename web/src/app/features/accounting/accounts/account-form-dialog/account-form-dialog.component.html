@@ -53,20 +53,16 @@
     </div>
 
     <div class="field-row">
-      @if (!isEditMode) {
-        <mat-form-field appearance="outline" class="flex-1">
-          <mat-label>Initial Balance</mat-label>
-          <input
-            matInput
-            formControlName="initial_balance"
-            inputmode="decimal"
-            placeholder="0.00"
-          />
-          @if (form.controls.initial_balance.hasError('pattern')) {
-            <mat-error>Enter a valid amount (up to 2 decimals)</mat-error>
-          }
-        </mat-form-field>
-      }
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Initial Balance</mat-label>
+        <input matInput formControlName="initial_balance" inputmode="decimal" placeholder="0.00" />
+        @if (isEditMode) {
+          <mat-hint>Adjusting updates current balance</mat-hint>
+        }
+        @if (form.controls.initial_balance.hasError('pattern')) {
+          <mat-error>Enter a valid amount (up to 2 decimals)</mat-error>
+        }
+      </mat-form-field>
 
       <mat-form-field appearance="outline" class="flex-1">
         <mat-label>Safety Buffer</mat-label>
@@ -79,7 +75,25 @@
     </div>
   </mat-dialog-content>
 
-  <mat-dialog-actions align="end">
+  <mat-dialog-actions align="end" class="dialog-actions">
+    @if (editingAccount) {
+      @if (editingAccount.is_active) {
+        <button
+          type="button"
+          mat-button
+          class="status-action danger-action"
+          (click)="onDeactivate()"
+        >
+          <mat-icon>block</mat-icon>
+          <span>Deactivate</span>
+        </button>
+      } @else {
+        <button type="button" mat-button class="status-action" (click)="onReactivate()">
+          <mat-icon>restore</mat-icon>
+          <span>Reactivate</span>
+        </button>
+      }
+    }
     <button type="button" mat-button (click)="onCancel()">Cancel</button>
     <button type="submit" mat-flat-button [disabled]="form.invalid">
       {{ isEditMode ? 'Save Changes' : 'Create Account' }}

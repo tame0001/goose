@@ -22,5 +22,6 @@ export class AccountingShellComponent {
     { label: 'Transactions', route: 'transactions', icon: 'receipt_long' },
     { label: 'Analytics', route: 'analytics', icon: 'analytics' },
     { label: 'Recurring', route: 'recurring', icon: 'event_repeat' },
+    { label: 'Settings', route: 'settings', icon: 'settings' },
   ];
 }

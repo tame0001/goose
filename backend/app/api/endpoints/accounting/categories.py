@@ -72,7 +72,7 @@ def patch_category(
 
 @router.delete("/{category_id}", status_code=204)
 def remove_category(category_id: int, db: Session = Depends(get_db)):
-    """Delete a non-system category that has no subcategories."""
+    """Delete a category that has no subcategories, transactions, or recurring rules."""
     try:
         delete_category(db, category_id)
     except CategoryNotFoundError as exc:

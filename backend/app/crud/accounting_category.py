@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from sqlmodel import Session, col, select
 
 from app.crud.accounting_transaction import has_transactions_for_category
-from models import AccountingCategory
+from models import AccountingCategory, RecurringTransaction
 from shared.enums import CategoryType
 from shared.schemas.accounting import (
     CategoryCreateRequest,
@@ -82,14 +82,27 @@ DEFAULT_CATEGORIES: tuple[_DefaultCategorySeed, ...] = (
         children=("Bank Fees", "Credit Card Interest", "Loan Interest"),
     ),
     _DefaultCategorySeed(
-        name="Income",
+        name="Active Income",
         category_type=CategoryType.INCOME,
-        icon="payments",
+        icon="work",
+        children=("Primary Salary", "Bonus", "Side Income"),
+    ),
+    _DefaultCategorySeed(
+        name="Investment Income",
+        category_type=CategoryType.INCOME,
+        icon="trending_up",
+        children=("Dividends", "Interest", "Capital Gains", "Rental Income"),
+    ),
+    _DefaultCategorySeed(
+        name="Rewards & Other Income",
+        category_type=CategoryType.INCOME,
+        icon="redeem",
         children=(
-            "Primary Salary",
-            "Side Income",
-            "Investment Distribution",
+            "Cash Back & Rewards",
+            "Coupons & Rebates",
+            "Sign-Up Bonuses",
             "Refunds",
+            "Gifts",
         ),
     ),
 )
@@ -264,12 +277,10 @@ def update_category(
 
 
 def delete_category(session: Session, category_id: int) -> None:
-    """Delete a non-system category that has no child subcategories."""
+    """Delete a category that has no subcategories, transactions, or recurring rules."""
     category = get_category_by_id(session, category_id)
     if category is None:
         raise CategoryNotFoundError(f"Category {category_id} not found")
-    if category.is_system:
-        raise CategoryConflictError("System categories cannot be deleted")
     if _has_children(session, category_id):
         raise CategoryConflictError(
             "Cannot delete a category that still has subcategories"
@@ -277,6 +288,15 @@ def delete_category(session: Session, category_id: int) -> None:
     if has_transactions_for_category(session, category_id):
         raise CategoryConflictError(
             "Cannot delete a category referenced by existing transactions"
+        )
+    linked_rule = session.exec(
+        select(RecurringTransaction).where(
+            RecurringTransaction.category_id == category_id
+        )
+    ).first()
+    if linked_rule is not None:
+        raise CategoryConflictError(
+            "Cannot delete a category referenced by existing recurring rules"
         )
 
     session.delete(category)
