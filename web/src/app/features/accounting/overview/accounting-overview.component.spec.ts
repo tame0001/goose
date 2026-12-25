@@ -19,10 +19,12 @@ const MOCK_LIQUIDITY: LiquiditySummaryResponse = {
       currency: 'USD',
       total_liquid_cash: '1500.00',
       total_credit_card_debt: '400.00',
-      lowest_projected_balance_30d: '300.00',
-      total_safe_to_spend_30d: '0.00',
-      accounts_at_overdraft_risk: 0,
-      accounts_below_buffer: 1,
+      liability_30d: '600.00',
+      liability_90d: '1200.00',
+      liability_365d: '3600.00',
+      cash_ratio_30d: 2.5,
+      cash_ratio_90d: 1.25,
+      cash_ratio_365d: 0.42,
       accounts: [
         {
           account_id: 1,
@@ -32,11 +34,6 @@ const MOCK_LIQUIDITY: LiquiditySummaryResponse = {
           current_balance: '1500.00',
           available_balance: '1500.00',
           safety_buffer: '500.00',
-          min_projected_balance_30d: '300.00',
-          min_projected_date_30d: '2026-05-01',
-          safe_to_spend_amount: '0.00',
-          has_overdraft_risk: false,
-          has_low_balance_risk: true,
         },
       ],
     },
@@ -44,10 +41,12 @@ const MOCK_LIQUIDITY: LiquiditySummaryResponse = {
       currency: 'THB',
       total_liquid_cash: '50000.00',
       total_credit_card_debt: '0.00',
-      lowest_projected_balance_30d: '45000.00',
-      total_safe_to_spend_30d: '35000.00',
-      accounts_at_overdraft_risk: 0,
-      accounts_below_buffer: 0,
+      liability_30d: '0.00',
+      liability_90d: '0.00',
+      liability_365d: '0.00',
+      cash_ratio_30d: null,
+      cash_ratio_90d: null,
+      cash_ratio_365d: null,
       accounts: [
         {
           account_id: 2,
@@ -57,11 +56,6 @@ const MOCK_LIQUIDITY: LiquiditySummaryResponse = {
           current_balance: '50000.00',
           available_balance: '50000.00',
           safety_buffer: '10000.00',
-          min_projected_balance_30d: '45000.00',
-          min_projected_date_30d: '2026-04-28',
-          safe_to_spend_amount: '35000.00',
-          has_overdraft_risk: false,
-          has_low_balance_risk: false,
         },
       ],
     },
@@ -81,7 +75,6 @@ const MOCK_FORECAST_USD: CashFlowForecastResponse = {
   min_projected_date: '2026-04-22',
   has_overdraft_risk: false,
   has_low_balance_risk: true,
-  safe_to_spend_amount: '0.00',
   timeline: [
     {
       date: '2026-04-20',
@@ -208,10 +201,30 @@ describe('AccountingOverviewComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    const text = ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+    const el = fixture.nativeElement as HTMLElement;
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toContain('$1,500.00');
-    expect(text).toContain('$400.00');
-    expect(text).toContain('1 Below Buffer');
+    expect(text).toContain('90d Total Liability');
+    expect(text).toContain('$1,200.00');
+    expect(text).toContain('30d liability $600.00');
+    expect(text).not.toContain('Cards $400.00');
+    expect(text).not.toContain('vs $');
+    expect(text).not.toContain('Healthy');
+    expect(text).not.toContain('Tight');
+    expect(text).toContain('Cash Ratio');
+    expect(text).toContain('30d 2.50x');
+    expect(text).toContain('90d 1.25x');
+    expect(text).toContain('365d 0.42x');
+    const kpiCards = Array.from(el.querySelectorAll('.kpi-card'));
+    expect(kpiCards.length).toBe(4);
+    expect(kpiCards[3].classList.contains('kpi-card-empty')).toBe(true);
+    expect(kpiCards[3].textContent).toContain('Net Worth');
+    expect(kpiCards[3].textContent).toContain('Coming soon');
+    const ratioNums = Array.from(el.querySelectorAll('.ratio-num'));
+    expect(ratioNums.length).toBe(3);
+    expect(ratioNums[0].classList.contains('success-text')).toBe(true);
+    expect(ratioNums[1].classList.contains('success-text')).toBe(true);
+    expect(ratioNums[2].classList.contains('danger-text')).toBe(true);
     expect(text).toContain('Rent');
     expect(text).toContain('Sapphire Card');
     expect(text).toContain('Apr 22, 2026');
@@ -233,6 +246,11 @@ describe('AccountingOverviewComponent', () => {
     expect(comp.visibleTimeline().length).toBe(3);
 
     comp.onCurrencyChange('THB');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const thbText = ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+    expect(thbText).toContain('—');
+    expect(thbText).not.toContain('No upcoming bills');
     expect(mockService.getCashFlowForecast).toHaveBeenLastCalledWith({
       accountId: 2,
       days: 60,

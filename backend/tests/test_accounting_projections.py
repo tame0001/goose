@@ -543,7 +543,6 @@ class TestAccountingProjections(unittest.TestCase):
             self.assertEqual(data["starting_available_balance"], "1050.00")
             self.assertTrue(data["has_overdraft_risk"])
             self.assertTrue(data["has_low_balance_risk"])
-            self.assertEqual(data["safe_to_spend_amount"], "0.00")
             # Apr 25: 1050 - 100 = 950; May 1: 950 - 900 = 50 (below buffer 500)
             # May 10: 50 - 700 = -650 (overdraft, only once — no autopay double count)
             self.assertEqual(data["min_projected_balance"], "-650.00")
@@ -599,8 +598,10 @@ class TestAccountingProjections(unittest.TestCase):
                 422,
             )
 
-    def test_liquidity_summary_groups_by_currency_and_aggregates_risk(self) -> None:
-        """Liquidity summary separates currencies, tracks CC debt, and counts risk flags."""
+    def test_liquidity_summary_groups_by_currency_and_computes_cash_ratios(
+        self,
+    ) -> None:
+        """Liquidity summary separates currencies, computes 30d/90d liabilities, and derives cash ratios."""
         with test_session() as session, test_client(session) as client:
             usd_chk = client.post(
                 "/api/v1/accounting/accounts",
@@ -612,13 +613,34 @@ class TestAccountingProjections(unittest.TestCase):
                     "safety_buffer": "400.00",
                 },
             ).json()
-            client.post(
+            usd_card = client.post(
                 "/api/v1/accounting/accounts",
                 json={
                     "name": "USD Card",
                     "account_type": "credit_card",
                     "currency": "USD",
                     "initial_balance": "250.00",
+                },
+            ).json()
+            client.put(
+                f"/api/v1/accounting/accounts/{usd_card['id']}/credit-card-profile",
+                json={
+                    "payment_account_id": usd_chk["id"],
+                    "statement_close_day": 15,
+                    "payment_due_day": 10,
+                    "payment_strategy": "full_statement",
+                },
+            )
+            # Pending $50 open-cycle charge -> total CC debt = $300 (closed $250 due May 10, open $50 due Jun 10)
+            client.post(
+                "/api/v1/accounting/transactions",
+                json={
+                    "account_id": usd_card["id"],
+                    "transaction_date": "2026-04-20",
+                    "amount": "50.00",
+                    "transaction_type": "expense",
+                    "status": "pending",
+                    "payee": "Pending Coffee",
                 },
             )
             client.post(
@@ -631,16 +653,42 @@ class TestAccountingProjections(unittest.TestCase):
                     "safety_buffer": "10000.00",
                 },
             )
-            # Expense on USD checking drops balance to 300 (below 400 buffer, no overdraft)
+            # Monthly checking expense: 1 occurrence in 30d ($200), 3 in 90d ($600)
             client.post(
                 "/api/v1/accounting/recurring",
                 json={
                     "account_id": usd_chk["id"],
                     "name": "Insurance",
-                    "expected_amount": "700.00",
+                    "expected_amount": "200.00",
                     "transaction_type": "expense",
                     "frequency": "monthly",
                     "start_date": "2026-04-28",
+                },
+            )
+            # Monthly card expense: 0 in 30d depository (billed on Jun 10), 3 in 90d ($150)
+            client.post(
+                "/api/v1/accounting/recurring",
+                json={
+                    "account_id": usd_card["id"],
+                    "name": "Cloud Sub",
+                    "expected_amount": "50.00",
+                    "transaction_type": "expense",
+                    "frequency": "monthly",
+                    "start_date": "2026-05-01",
+                },
+            )
+
+            # Annual checking subscription: 0 in 30d/90d, 1 in 365d ($120)
+            client.post(
+                "/api/v1/accounting/recurring",
+                json={
+                    "account_id": usd_chk["id"],
+                    "name": "Annual Membership",
+                    "expected_amount": "120.00",
+                    "transaction_type": "expense",
+                    "frequency": "annually",
+                    "start_date": "2026-10-01",
+                    "is_subscription": True,
                 },
             )
 
@@ -655,14 +703,20 @@ class TestAccountingProjections(unittest.TestCase):
 
             usd = by_curr["USD"]
             self.assertEqual(usd["total_liquid_cash"], "1000.00")
-            self.assertEqual(usd["total_credit_card_debt"], "250.00")
-            self.assertEqual(usd["lowest_projected_balance_30d"], "300.00")
-            self.assertEqual(usd["total_safe_to_spend_30d"], "0.00")
-            self.assertEqual(usd["accounts_at_overdraft_risk"], 0)
-            self.assertEqual(usd["accounts_below_buffer"], 1)
+            self.assertEqual(usd["total_credit_card_debt"], "300.00")
+            self.assertEqual(usd["liability_30d"], "450.00")
+            self.assertEqual(usd["liability_90d"], "1050.00")
+            self.assertEqual(usd["liability_365d"], "3420.00")
+            self.assertEqual(usd["cash_ratio_30d"], 2.22)
+            self.assertEqual(usd["cash_ratio_90d"], 0.95)
+            self.assertEqual(usd["cash_ratio_365d"], 0.29)
 
             thb = by_curr["THB"]
             self.assertEqual(thb["total_liquid_cash"], "50000.00")
             self.assertEqual(thb["total_credit_card_debt"], "0.00")
-            self.assertEqual(thb["total_safe_to_spend_30d"], "40000.00")
-            self.assertEqual(thb["accounts_below_buffer"], 0)
+            self.assertEqual(thb["liability_30d"], "0.00")
+            self.assertEqual(thb["liability_90d"], "0.00")
+            self.assertEqual(thb["liability_365d"], "0.00")
+            self.assertIsNone(thb["cash_ratio_30d"])
+            self.assertIsNone(thb["cash_ratio_90d"])
+            self.assertIsNone(thb["cash_ratio_365d"])

@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Web (`web/`):** Updated `web/public/favicon.svg` to render the navbar's `🪿` goose emoji.
+- **Full Stack (`shared/`, `backend/`, `web/`):** Replaced **30d Safe-to-Spend**, **Lowest 30d Balance**, and posted-only **Credit Card Debt** KPIs with **90d Total Liability** and a consolidated **Cash Ratio** card (`30d` / `90d` / `365d` horizons) on `/accounting/overview` (`GET /projections/liquidity-summary`), backed by unified horizon-based liability and cash-ratio helpers.
 
 ### Removed
 - **Full Stack (`shared/`, `backend/`, `web/`):** Removed `_discretionary_estimate`, `CreditCardCycleBill.discretionary_estimate`, `include_discretionary_*` projection query parameters, and both discretionary-estimate UI toggles so credit card and cash-flow projections strictly reflect logged transactions and scheduled recurring rules.

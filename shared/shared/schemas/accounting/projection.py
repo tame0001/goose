@@ -74,7 +74,6 @@ class CashFlowForecastResponse(BaseModel):
     min_projected_date: datetime.date
     has_overdraft_risk: bool
     has_low_balance_risk: bool
-    safe_to_spend_amount: Decimal
     timeline: list[DailyCashFlowPoint]
 
 
@@ -86,21 +85,18 @@ class AccountLiquiditySnapshot(BaseModel):
     current_balance: Decimal
     available_balance: Decimal
     safety_buffer: Decimal
-    min_projected_balance_30d: Decimal
-    min_projected_date_30d: datetime.date
-    safe_to_spend_amount: Decimal
-    has_overdraft_risk: bool
-    has_low_balance_risk: bool
 
 
 class CurrencyLiquiditySummary(BaseModel):
     currency: Currency
     total_liquid_cash: Decimal
     total_credit_card_debt: Decimal
-    lowest_projected_balance_30d: Decimal | None
-    total_safe_to_spend_30d: Decimal
-    accounts_at_overdraft_risk: int
-    accounts_below_buffer: int
+    liability_30d: Decimal
+    liability_90d: Decimal
+    liability_365d: Decimal
+    cash_ratio_30d: float | None
+    cash_ratio_90d: float | None
+    cash_ratio_365d: float | None
     accounts: list[AccountLiquiditySnapshot]
 
 

@@ -1,4 +1,4 @@
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -48,6 +48,7 @@ interface ObligationItem {
   imports: [
     CurrencyPipe,
     DatePipe,
+    DecimalPipe,
     RouterLink,
     MatButtonModule,
     MatCardModule,
@@ -314,8 +315,12 @@ export class AccountingOverviewComponent implements OnInit {
     return Number(value) > 0;
   }
 
-  protected isNegative(value: string): boolean {
-    return Number(value) < 0;
+  protected isRatioInsufficient(ratio: number | null): boolean {
+    return ratio !== null && ratio < 1;
+  }
+
+  protected isRatioHealthy(ratio: number | null): boolean {
+    return ratio !== null && ratio >= 1;
   }
 
   private pickDefaultAccount(

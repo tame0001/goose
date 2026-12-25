@@ -1,8 +1,6 @@
 <section class="overview-page">
-  <div class="toolbar-row">
-    <h2 class="section-heading">Cash Flow &amp; Liquidity</h2>
-
-    @if (currencyOptions().length > 1) {
+  @if (currencyOptions().length > 1) {
+    <div class="toolbar-row">
       <div class="toolbar-actions">
         <mat-form-field appearance="outline" subscriptSizing="dynamic" class="compact-field">
           <mat-label>Currency</mat-label>
@@ -16,8 +14,8 @@
           </mat-select>
         </mat-form-field>
       </div>
-    }
-  </div>
+    </div>
+  }
 
   @if (errorMessage()) {
     <mat-card appearance="outlined" class="state-card error-card">
@@ -59,57 +57,72 @@
 
       <mat-card appearance="outlined" class="kpi-card">
         <mat-card-content>
-          <span class="kpi-label">Credit Card Debt</span>
+          <span class="kpi-label">90d Total Liability</span>
           <span class="kpi-value danger-text">
-            {{ summary.total_credit_card_debt | currency: summary.currency : 'symbol' : '1.2-2' }}
+            {{ summary.liability_90d | currency: summary.currency : 'symbol' : '1.2-2' }}
           </span>
-          <span class="kpi-meta">Current posted liability</span>
+          <span class="kpi-meta">
+            30d liability
+            {{ summary.liability_30d | currency: summary.currency : 'symbol' : '1.2-2' }}
+          </span>
         </mat-card-content>
       </mat-card>
 
       <mat-card appearance="outlined" class="kpi-card">
         <mat-card-content>
-          <span class="kpi-label">30d Safe-to-Spend</span>
-          <span class="kpi-value primary-text">
-            {{ summary.total_safe_to_spend_30d | currency: summary.currency : 'symbol' : '1.2-2' }}
-          </span>
-          <span class="kpi-meta">Above safety buffers</span>
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card appearance="outlined" class="kpi-card">
-        <mat-card-content>
-          <span class="kpi-label">Lowest 30d Balance</span>
-          @if (summary.lowest_projected_balance_30d !== null) {
-            <span
-              class="kpi-value"
-              [class.danger-text]="isNegative(summary.lowest_projected_balance_30d)"
-              [class.warning-text]="
-                !isNegative(summary.lowest_projected_balance_30d) &&
-                summary.accounts_below_buffer > 0
-              "
-            >
-              {{
-                summary.lowest_projected_balance_30d
-                  | currency: summary.currency : 'symbol' : '1.2-2'
-              }}
-            </span>
-          } @else {
-            <span class="kpi-value">—</span>
-          }
-          <div class="badge-row">
-            @if (summary.accounts_at_overdraft_risk > 0) {
-              <span class="status-badge badge-danger">
-                {{ summary.accounts_at_overdraft_risk }} Overdraft Risk
+          <span class="kpi-label">Cash Ratio</span>
+          <div class="ratio-cols">
+            <div class="ratio-col">
+              <span class="ratio-horizon">30d</span>
+              <span
+                class="ratio-num"
+                [class.danger-text]="isRatioInsufficient(summary.cash_ratio_30d)"
+                [class.success-text]="isRatioHealthy(summary.cash_ratio_30d)"
+              >
+                @if (summary.cash_ratio_30d !== null) {
+                  {{ summary.cash_ratio_30d | number: '1.2-2' }}x
+                } @else {
+                  —
+                }
               </span>
-            } @else if (summary.accounts_below_buffer > 0) {
-              <span class="status-badge badge-warning">
-                {{ summary.accounts_below_buffer }} Below Buffer
+            </div>
+            <div class="ratio-col">
+              <span class="ratio-horizon">90d</span>
+              <span
+                class="ratio-num"
+                [class.danger-text]="isRatioInsufficient(summary.cash_ratio_90d)"
+                [class.success-text]="isRatioHealthy(summary.cash_ratio_90d)"
+              >
+                @if (summary.cash_ratio_90d !== null) {
+                  {{ summary.cash_ratio_90d | number: '1.2-2' }}x
+                } @else {
+                  —
+                }
               </span>
-            } @else {
-              <span class="status-badge badge-ok">Healthy</span>
-            }
+            </div>
+            <div class="ratio-col">
+              <span class="ratio-horizon">365d</span>
+              <span
+                class="ratio-num"
+                [class.danger-text]="isRatioInsufficient(summary.cash_ratio_365d)"
+                [class.success-text]="isRatioHealthy(summary.cash_ratio_365d)"
+              >
+                @if (summary.cash_ratio_365d !== null) {
+                  {{ summary.cash_ratio_365d | number: '1.2-2' }}x
+                } @else {
+                  —
+                }
+              </span>
+            </div>
           </div>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card appearance="outlined" class="kpi-card kpi-card-empty">
+        <mat-card-content>
+          <span class="kpi-label">Net Worth</span>
+          <span class="kpi-value">—</span>
+          <span class="kpi-meta">Coming soon</span>
         </mat-card-content>
       </mat-card>
     </div>

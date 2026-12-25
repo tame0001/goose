@@ -36,7 +36,8 @@ from shared.schemas.accounting import (
 
 ZERO = Decimal("0.00")
 HIGH_UTILIZATION_THRESHOLD = 30.0
-LIQUIDITY_HORIZON_DAYS = 30
+LIABILITY_HORIZONS: tuple[int, ...] = (30, 90, 365)
+FULL_CC_DEBT_HORIZON_THRESHOLD = 60
 
 
 class ProjectionAccountNotFoundError(LookupError):
@@ -396,9 +397,8 @@ def simulate_account_cash_flow(
         )
 
     today = as_of_date or datetime.date.today()
-    sim_days = max(days, LIQUIDITY_HORIZON_DAYS)
-    sim_end = today + datetime.timedelta(days=sim_days)
-    end_date = today + datetime.timedelta(days=days)
+    sim_end = today + datetime.timedelta(days=days)
+    end_date = sim_end
 
     pending_deltas = calculate_pending_deltas(session, [account])
     starting_available = account.current_balance + pending_deltas.get(account.id, ZERO)
@@ -529,7 +529,7 @@ def simulate_account_cash_flow(
 
     full_timeline: list[DailyCashFlowPoint] = []
     running = starting_available
-    for offset in range(sim_days + 1):
+    for offset in range(days + 1):
         day = today + datetime.timedelta(days=offset)
         day_events = events_by_date.get(day, [])
         inflows = sum(
@@ -555,13 +555,7 @@ def simulate_account_cash_flow(
         )
         running = ending
 
-    min_30d_balance = min(
-        pt.ending_balance for pt in full_timeline[: LIQUIDITY_HORIZON_DAYS + 1]
-    )
-    safe_to_spend = max(ZERO, min_30d_balance - account.safety_buffer)
-
-    visible_timeline = full_timeline[: days + 1]
-    min_point = min(visible_timeline, key=lambda pt: (pt.ending_balance, pt.date))
+    min_point = min(full_timeline, key=lambda pt: (pt.ending_balance, pt.date))
 
     return CashFlowForecastResponse(
         account_id=account.id,
@@ -574,11 +568,130 @@ def simulate_account_cash_flow(
         safety_buffer=account.safety_buffer,
         min_projected_balance=min_point.ending_balance,
         min_projected_date=min_point.date,
-        has_overdraft_risk=any(pt.below_zero for pt in visible_timeline),
-        has_low_balance_risk=any(pt.below_safety_buffer for pt in visible_timeline),
-        safe_to_spend_amount=safe_to_spend,
-        timeline=visible_timeline,
+        has_overdraft_risk=any(pt.below_zero for pt in full_timeline),
+        has_low_balance_risk=any(pt.below_safety_buffer for pt in full_timeline),
+        timeline=full_timeline,
     )
+
+
+def calculate_cash_ratio(liquid_cash: Decimal, liability: Decimal) -> float | None:
+    """Return liquid cash / liability rounded to 2 decimals, or None if liability <= 0."""
+    if liability <= ZERO:
+        return None
+    return round(float(liquid_cash / liability), 2)
+
+
+def _calculate_upcoming_liabilities(
+    session: Session,
+    currency: Currency,
+    curr_accounts: list[AccountingAccount],
+    pending_deltas: dict[int, Decimal],
+    today: datetime.date,
+    horizons: tuple[int, ...] = LIABILITY_HORIZONS,
+) -> tuple[Decimal, dict[int, Decimal]]:
+    """Return (total_cc_debt, {horizon_days: total_liability}) for one currency."""
+    sorted_horizons = sorted(set(horizons))
+    horizon_ends = {h: today + datetime.timedelta(days=h) for h in sorted_horizons}
+    max_horizon = sorted_horizons[-1]
+    max_end = horizon_ends[max_horizon]
+    loop_guard = max_horizon + 100
+
+    depository_ids: set[int] = set()
+    cc_accounts: list[AccountingAccount] = []
+    cc_ids: set[int] = set()
+    total_cc_debt = ZERO
+
+    for acct in curr_accounts:
+        if acct.id is None:
+            continue
+        if acct.account_type == AccountType.CREDIT_CARD:
+            cc_accounts.append(acct)
+            cc_ids.add(acct.id)
+            total_cc_debt += acct.current_balance + pending_deltas.get(acct.id, ZERO)
+        elif acct.account_type not in LIABILITY_ACCOUNT_TYPES:
+            depository_ids.add(acct.id)
+
+    short_horizons = [h for h in sorted_horizons if h < FULL_CC_DEBT_HORIZON_THRESHOLD]
+    cc_due_by_horizon: dict[int, Decimal] = {h: ZERO for h in short_horizons}
+    if cc_accounts and short_horizons:
+        cc_projections = project_credit_card_bills(
+            session, as_of_date=today, currency=currency
+        )
+        profiled_ids = {proj.account_id for proj in cc_projections}
+        for proj in cc_projections:
+            for bill in proj.bills:
+                if bill.projected_payment_amount <= ZERO:
+                    continue
+                for h in short_horizons:
+                    if today <= bill.payment_due_date <= horizon_ends[h]:
+                        cc_due_by_horizon[h] += bill.projected_payment_amount
+        for acct in cc_accounts:
+            if acct.id is not None and acct.id not in profiled_ids:
+                fallback = max(
+                    ZERO, acct.current_balance + pending_deltas.get(acct.id, ZERO)
+                )
+                for h in short_horizons:
+                    cc_due_by_horizon[h] += fallback
+
+    recurring_by_horizon: dict[int, Decimal] = {h: ZERO for h in sorted_horizons}
+    target_account_ids = list(depository_ids | cc_ids)
+    if target_account_ids:
+        rules = list(
+            session.exec(
+                select(RecurringTransaction)
+                .where(col(RecurringTransaction.is_active).is_(True))
+                .where(RecurringTransaction.transaction_type == TransactionType.EXPENSE)
+                .where(col(RecurringTransaction.account_id).in_(target_account_ids))
+            ).all()
+        )
+        rule_ids = [r.id for r in rules if r.id is not None]
+        posted_keys: set[tuple[int, datetime.date]] = set()
+        if rule_ids:
+            posted_rows = session.exec(
+                select(
+                    col(AccountingTransaction.recurring_rule_id),
+                    col(AccountingTransaction.scheduled_date),
+                )
+                .where(col(AccountingTransaction.recurring_rule_id).in_(rule_ids))
+                .where(col(AccountingTransaction.scheduled_date).is_not(None))
+            ).all()
+            posted_keys = {
+                (r_id, s_date)
+                for r_id, s_date in posted_rows
+                if r_id is not None and s_date is not None
+            }
+
+        for rule in rules:
+            if rule.id is None:
+                continue
+            is_depository = rule.account_id in depository_ids
+            cursor = rule.next_due_date
+            guard = 0
+            while cursor <= max_end and guard < loop_guard:
+                guard += 1
+                if rule.end_date is not None and cursor > rule.end_date:
+                    break
+                if cursor >= today and (rule.id, cursor) not in posted_keys:
+                    for h in sorted_horizons:
+                        if cursor <= horizon_ends[h] and (
+                            h >= FULL_CC_DEBT_HORIZON_THRESHOLD or is_depository
+                        ):
+                            recurring_by_horizon[h] += rule.expected_amount
+                cursor = advance_due_date(
+                    cursor,
+                    rule.frequency,
+                    day_of_month=rule.day_of_month,
+                    start_date=rule.start_date,
+                )
+
+    liabilities: dict[int, Decimal] = {}
+    for h in sorted_horizons:
+        if h < FULL_CC_DEBT_HORIZON_THRESHOLD:
+            liabilities[h] = cc_due_by_horizon[h] + recurring_by_horizon[h]
+        else:
+            liabilities[h] = max(ZERO, total_cc_debt) + recurring_by_horizon[h]
+
+    return total_cc_debt, liabilities
 
 
 def get_liquidity_summary(
@@ -587,7 +700,7 @@ def get_liquidity_summary(
     as_of_date: datetime.date | None = None,
     currency: Currency | None = None,
 ) -> LiquiditySummaryResponse:
-    """Aggregate liquid cash, credit card debt, 30-day trough, and risk flags per currency."""
+    """Aggregate liquid cash, 30d/90d/365d liabilities, and cash ratios per currency."""
     today = as_of_date or datetime.date.today()
 
     query = (
@@ -599,6 +712,7 @@ def get_liquidity_summary(
         query = query.where(AccountingAccount.currency == currency)
 
     accounts = list(session.exec(query).all())
+    pending_deltas = calculate_pending_deltas(session, accounts)
     by_currency: dict[Currency, list[AccountingAccount]] = {}
     for acct in accounts:
         by_currency.setdefault(acct.currency, []).append(acct)
@@ -607,37 +721,13 @@ def get_liquidity_summary(
     for curr in sorted(by_currency.keys(), key=lambda c: c.value):
         curr_accounts = by_currency[curr]
         total_liquid = ZERO
-        total_cc_debt = ZERO
-        total_safe_to_spend = ZERO
-        lowest_30d: Decimal | None = None
-        overdraft_count = 0
-        buffer_count = 0
         snapshots: list[AccountLiquiditySnapshot] = []
 
         for acct in curr_accounts:
-            if acct.id is None:
+            if acct.id is None or acct.account_type in LIABILITY_ACCOUNT_TYPES:
                 continue
-            if acct.account_type == AccountType.CREDIT_CARD:
-                total_cc_debt += acct.current_balance
-                continue
-            if acct.account_type in LIABILITY_ACCOUNT_TYPES:
-                continue
-
-            forecast = simulate_account_cash_flow(
-                session,
-                acct.id,
-                days=LIQUIDITY_HORIZON_DAYS,
-                as_of_date=today,
-            )
-            total_liquid += forecast.starting_available_balance
-            total_safe_to_spend += forecast.safe_to_spend_amount
-            if lowest_30d is None or forecast.min_projected_balance < lowest_30d:
-                lowest_30d = forecast.min_projected_balance
-            if forecast.has_overdraft_risk:
-                overdraft_count += 1
-            if forecast.has_low_balance_risk:
-                buffer_count += 1
-
+            available = acct.current_balance + pending_deltas.get(acct.id, ZERO)
+            total_liquid += available
             snapshots.append(
                 AccountLiquiditySnapshot(
                     account_id=acct.id,
@@ -645,25 +735,29 @@ def get_liquidity_summary(
                     account_type=acct.account_type,
                     currency=acct.currency,
                     current_balance=acct.current_balance,
-                    available_balance=forecast.starting_available_balance,
+                    available_balance=available,
                     safety_buffer=acct.safety_buffer,
-                    min_projected_balance_30d=forecast.min_projected_balance,
-                    min_projected_date_30d=forecast.min_projected_date,
-                    safe_to_spend_amount=forecast.safe_to_spend_amount,
-                    has_overdraft_risk=forecast.has_overdraft_risk,
-                    has_low_balance_risk=forecast.has_low_balance_risk,
                 )
             )
+
+        total_cc_debt, liabilities = _calculate_upcoming_liabilities(
+            session, curr, curr_accounts, pending_deltas, today, LIABILITY_HORIZONS
+        )
+        liability_30d = liabilities[30]
+        liability_90d = liabilities[90]
+        liability_365d = liabilities[365]
 
         summaries.append(
             CurrencyLiquiditySummary(
                 currency=curr,
                 total_liquid_cash=total_liquid,
                 total_credit_card_debt=total_cc_debt,
-                lowest_projected_balance_30d=lowest_30d,
-                total_safe_to_spend_30d=total_safe_to_spend,
-                accounts_at_overdraft_risk=overdraft_count,
-                accounts_below_buffer=buffer_count,
+                liability_30d=liability_30d,
+                liability_90d=liability_90d,
+                liability_365d=liability_365d,
+                cash_ratio_30d=calculate_cash_ratio(total_liquid, liability_30d),
+                cash_ratio_90d=calculate_cash_ratio(total_liquid, liability_90d),
+                cash_ratio_365d=calculate_cash_ratio(total_liquid, liability_365d),
                 accounts=snapshots,
             )
         )

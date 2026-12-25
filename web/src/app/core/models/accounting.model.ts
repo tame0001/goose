@@ -444,7 +444,6 @@ export interface CashFlowForecastResponse {
   min_projected_date: string;
   has_overdraft_risk: boolean;
   has_low_balance_risk: boolean;
-  safe_to_spend_amount: string;
   timeline: DailyCashFlowPoint[];
 }
 
@@ -456,21 +455,18 @@ export interface AccountLiquiditySnapshot {
   current_balance: string;
   available_balance: string;
   safety_buffer: string;
-  min_projected_balance_30d: string;
-  min_projected_date_30d: string;
-  safe_to_spend_amount: string;
-  has_overdraft_risk: boolean;
-  has_low_balance_risk: boolean;
 }
 
 export interface CurrencyLiquiditySummary {
   currency: Currency;
   total_liquid_cash: string;
   total_credit_card_debt: string;
-  lowest_projected_balance_30d: string | null;
-  total_safe_to_spend_30d: string;
-  accounts_at_overdraft_risk: number;
-  accounts_below_buffer: number;
+  liability_30d: string;
+  liability_90d: string;
+  liability_365d: string;
+  cash_ratio_30d: number | null;
+  cash_ratio_90d: number | null;
+  cash_ratio_365d: number | null;
   accounts: AccountLiquiditySnapshot[];
 }
 
