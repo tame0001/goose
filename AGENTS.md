@@ -31,6 +31,10 @@ Consult existing docs before designing or modifying features—do not duplicate 
 - **Do NOT run Alembic migrations (`alembic revision`, `alembic upgrade`, `alembic downgrade`) or directly modify `backend/db.sql`.**
 - Database migrations are strictly handled by the developer. If a task requires schema changes, update `backend/models.py` and inform the developer so they can review, back up (`make backup`), and apply the migration.
 
+## Testing Policy (Developer-Managed)
+- **Do NOT write new unit tests** unless explicitly asked by the project owner (unit test development is handled in a dedicated workflow).
+- **Leave existing tests untouched:** Do not modify or run unit test suites unless asked; if a change breaks an existing test's contract (e.g., renamed schema field or removed UI element), inform the project owner so they can update it during test review.
+
 ## Linting, Formatting & Typechecking Workflow
 Before completing any task, run the relevant checks and fix all reported issues:
 - **Backend + Shared:** `make check-backend` (`ruff check`, `ruff format --check`, `pyright`)
