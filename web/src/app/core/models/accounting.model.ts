@@ -48,15 +48,21 @@ export const RECURRENCE_FREQUENCY_OPTIONS: { value: RecurrenceFrequency; label: 
   { value: 'annually', label: 'Annual' },
 ];
 
-export const CURRENCY_OPTIONS: Currency[] = ['USD', 'THB', 'EUR'];
+export const CURRENCY_OPTIONS: Currency[] = ['USD', 'THB'];
+
+export const CURRENCY_SYMBOLS: Record<Currency, string> = {
+  USD: '$',
+  THB: '฿',
+  EUR: '€',
+};
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   checking: 'Checking',
   savings: 'Savings',
   credit_card: 'Credit Card',
   cash: 'Cash',
-  investment_cash: 'Investment Cash',
-  loan: 'Loan',
+  investment_cash: 'Investment',
+  loan: 'Debt',
 };
 
 export const ACCOUNT_TYPE_OPTIONS: { value: AccountType; label: string }[] = [
@@ -64,9 +70,31 @@ export const ACCOUNT_TYPE_OPTIONS: { value: AccountType; label: string }[] = [
   { value: 'savings', label: 'Savings' },
   { value: 'credit_card', label: 'Credit Card' },
   { value: 'cash', label: 'Cash' },
-  { value: 'investment_cash', label: 'Investment Cash' },
-  { value: 'loan', label: 'Loan' },
+  { value: 'investment_cash', label: 'Investment' },
+  { value: 'loan', label: 'Debt' },
 ];
+
+export type InterestPayoutCycle = 'monthly' | 'quarterly' | 'semi_annually' | 'annually';
+
+export const INTEREST_PAYOUT_CYCLE_LABELS: Record<InterestPayoutCycle, string> = {
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  semi_annually: 'Semi-Annual',
+  annually: 'Annual',
+};
+
+export const INTEREST_PAYOUT_CYCLE_OPTIONS: { value: InterestPayoutCycle; label: string }[] = [
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'quarterly', label: 'Quarterly' },
+  { value: 'semi_annually', label: 'Semi-Annual' },
+  { value: 'annually', label: 'Annual' },
+];
+
+export const INTEREST_BEARING_ACCOUNT_TYPES: ReadonlySet<AccountType> = new Set<AccountType>([
+  'checking',
+  'savings',
+  'loan',
+]);
 
 export const LIQUID_CASH_ACCOUNT_TYPES: ReadonlySet<AccountType> = new Set<AccountType>([
   'checking',
@@ -87,6 +115,12 @@ export interface AccountCreateRequest {
   currency: Currency;
   initial_balance: string;
   safety_buffer: string;
+  target_balance?: string | null;
+  warning_threshold?: string | null;
+  notes?: string | null;
+  interest_payout_cycle?: InterestPayoutCycle | null;
+  interest_payout_day?: number | null;
+  initial_interest_rate_pct?: string | null;
 }
 
 export interface AccountUpdateRequest {
@@ -95,7 +129,27 @@ export interface AccountUpdateRequest {
   account_number_last4?: string | null;
   initial_balance?: string;
   safety_buffer?: string;
+  target_balance?: string | null;
+  warning_threshold?: string | null;
+  notes?: string | null;
+  interest_payout_cycle?: InterestPayoutCycle | null;
+  interest_payout_day?: number | null;
   is_active?: boolean;
+}
+
+export interface AccountInterestRateCreateRequest {
+  effective_date: string;
+  annual_rate_pct: string;
+  notes?: string | null;
+}
+
+export interface AccountInterestRateResponse {
+  id: number;
+  account_id: number;
+  effective_date: string;
+  annual_rate_pct: string;
+  notes: string | null;
+  created_at: string;
 }
 
 export interface CreditCardProfileUpsertRequest {
@@ -132,12 +186,22 @@ export interface AccountResponse {
   account_number_last4: string | null;
   currency: Currency;
   safety_buffer: string;
+  target_balance?: string | null;
+  warning_threshold?: string | null;
+  notes?: string | null;
+  interest_payout_cycle?: InterestPayoutCycle | null;
+  interest_payout_day?: number | null;
   initial_balance: string;
   current_balance: string;
   available_balance: string | null;
   is_active: boolean;
   created_at: string;
   credit_card_profile?: CreditCardProfileResponse | null;
+  current_interest_rate_pct?: string | null;
+  next_interest_payout_date?: string | null;
+  interest_due_date?: string | null;
+  projected_next_interest?: string | null;
+  projected_annual_interest?: string | null;
 }
 
 export interface CategoryCreateRequest {
@@ -425,7 +489,8 @@ export type CashFlowEventType =
   | 'pending_income'
   | 'pending_expense'
   | 'pending_transfer_in'
-  | 'pending_transfer_out';
+  | 'pending_transfer_out'
+  | 'projected_interest';
 
 export interface CashFlowEventItem {
   label: string;

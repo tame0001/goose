@@ -6,6 +6,7 @@ from sqlmodel import Session, col, or_, select
 
 from app.services.accounting_ledger import (
     CLEARED_STATUSES,
+    INTEREST_BEARING_ACCOUNT_TYPES,
     LIABILITY_ACCOUNT_TYPES,
     LIQUID_CASH_ACCOUNT_TYPES,
     calculate_pending_deltas,
@@ -14,6 +15,8 @@ from app.services.accounting_ledger import (
 from app.services.accounting_recurring import advance_due_date
 from models import (
     AccountingAccount,
+    AccountingCategory,
+    AccountInterestRate,
     AccountingTransaction,
     CreditCardProfile,
     RecurringTransaction,
@@ -21,6 +24,7 @@ from models import (
 from shared.enums import (
     AccountType,
     Currency,
+    InterestPayoutCycle,
     PaymentStrategy,
     TransactionStatus,
     TransactionType,
@@ -43,6 +47,167 @@ ZERO = Decimal("0.00")
 HIGH_UTILIZATION_THRESHOLD = 30.0
 LIABILITY_HORIZONS: tuple[int, ...] = (30, 90, 365)
 FULL_CC_DEBT_HORIZON_THRESHOLD = 60
+INTEREST_DUE_LOOKBACK_DAYS = 14
+
+INTEREST_CYCLE_MONTHS: dict[InterestPayoutCycle, tuple[int, ...]] = {
+    InterestPayoutCycle.MONTHLY: tuple(range(1, 13)),
+    InterestPayoutCycle.QUARTERLY: (3, 6, 9, 12),
+    InterestPayoutCycle.SEMI_ANNUALLY: (6, 12),
+    InterestPayoutCycle.ANNUALLY: (12,),
+}
+INTEREST_PERIODS_PER_YEAR: dict[InterestPayoutCycle, int] = {
+    InterestPayoutCycle.MONTHLY: 12,
+    InterestPayoutCycle.QUARTERLY: 4,
+    InterestPayoutCycle.SEMI_ANNUALLY: 2,
+    InterestPayoutCycle.ANNUALLY: 1,
+}
+
+
+def compute_interest_payout_dates(
+    cycle: InterestPayoutCycle,
+    payout_day: int | None,
+    start_date: datetime.date,
+    end_date: datetime.date,
+) -> list[datetime.date]:
+    """Return interest payout dates in [start_date, end_date], clamping day to month end."""
+    if start_date > end_date:
+        return []
+    months = INTEREST_CYCLE_MONTHS[cycle]
+    target_day = payout_day if payout_day is not None else 31
+    dates: list[datetime.date] = []
+    for year in range(start_date.year, end_date.year + 1):
+        for month in months:
+            dt = clamped_date(year, month, target_day)
+            if start_date <= dt <= end_date:
+                dates.append(dt)
+    return dates
+
+
+def compute_next_interest_payout_date(
+    cycle: InterestPayoutCycle | None,
+    payout_day: int | None,
+    as_of_date: datetime.date,
+) -> datetime.date | None:
+    """Return the first interest payout date on or after as_of_date."""
+    if cycle is None:
+        return None
+    end_date = as_of_date + datetime.timedelta(days=400)
+    dates = compute_interest_payout_dates(cycle, payout_day, as_of_date, end_date)
+    return dates[0] if dates else None
+
+
+def estimate_interest_amounts(
+    balance: Decimal,
+    annual_rate_pct: Decimal,
+    cycle: InterestPayoutCycle | None,
+) -> tuple[Decimal | None, Decimal]:
+    """Return (per_period_interest, annual_interest) quantized to 0.01."""
+    if balance <= ZERO or annual_rate_pct <= ZERO:
+        return (ZERO if cycle is not None else None), ZERO
+    annual = (balance * annual_rate_pct / Decimal("100")).quantize(Decimal("0.01"))
+    if cycle is None:
+        return None, annual
+    periods = INTEREST_PERIODS_PER_YEAR[cycle]
+    per_period = (annual / Decimal(periods)).quantize(Decimal("0.01"))
+    return per_period, annual
+
+
+def load_current_interest_rates(
+    session: Session,
+    account_ids: list[int],
+    as_of_date: datetime.date | None = None,
+) -> dict[int, Decimal]:
+    """Batch-load the latest effective annual_rate_pct <= as_of_date per account."""
+    if not account_ids:
+        return {}
+    today = as_of_date or datetime.date.today()
+    rows = session.exec(
+        select(AccountInterestRate)
+        .where(col(AccountInterestRate.account_id).in_(account_ids))
+        .where(AccountInterestRate.effective_date <= today)
+        .order_by(
+            col(AccountInterestRate.account_id),
+            col(AccountInterestRate.effective_date).desc(),
+            col(AccountInterestRate.id).desc(),
+        )
+    ).all()
+    latest_by_acct: dict[int, Decimal] = {}
+    for row in rows:
+        if row.account_id not in latest_by_acct:
+            latest_by_acct[row.account_id] = row.annual_rate_pct
+    return latest_by_acct
+
+
+def load_due_interest_dates(
+    session: Session,
+    accounts: list[AccountingAccount],
+    current_rates: dict[int, Decimal],
+    as_of_date: datetime.date | None = None,
+    lookback_days: int = INTEREST_DUE_LOOKBACK_DAYS,
+) -> dict[int, datetime.date]:
+    """Return {account_id: due_date} for active checking/savings due within lookback_days with no recorded interest income."""
+    today = as_of_date or datetime.date.today()
+    window_start = today - datetime.timedelta(days=lookback_days)
+    due_candidates: dict[int, datetime.date] = {}
+
+    for acct in accounts:
+        if (
+            acct.id is None
+            or not acct.is_active
+            or acct.account_type not in (AccountType.CHECKING, AccountType.SAVINGS)
+            or acct.interest_payout_cycle is None
+        ):
+            continue
+        if current_rates.get(acct.id, ZERO) <= ZERO:
+            continue
+        payouts = compute_interest_payout_dates(
+            acct.interest_payout_cycle, acct.interest_payout_day, window_start, today
+        )
+        if payouts:
+            due_candidates[acct.id] = payouts[-1]
+
+    if not due_candidates:
+        return {}
+
+    min_query_date = min(due_candidates.values()) - datetime.timedelta(days=3)
+    income_txs = list(
+        session.exec(
+            select(AccountingTransaction)
+            .where(AccountingTransaction.transaction_type == TransactionType.INCOME)
+            .where(col(AccountingTransaction.account_id).in_(list(due_candidates)))
+            .where(AccountingTransaction.transaction_date >= min_query_date)
+            .where(AccountingTransaction.transaction_date <= today)
+        ).all()
+    )
+    if not income_txs:
+        return due_candidates
+
+    cat_ids = {tx.category_id for tx in income_txs if tx.category_id is not None}
+    cat_names: dict[int, str] = {}
+    if cat_ids:
+        cats = session.exec(
+            select(AccountingCategory).where(
+                col(AccountingCategory.id).in_(list(cat_ids))
+            )
+        ).all()
+        cat_names = {c.id: c.name.lower() for c in cats if c.id is not None}
+
+    recorded_ids: set[int] = set()
+    for tx in income_txs:
+        due_date = due_candidates.get(tx.account_id)
+        if due_date is None or tx.transaction_date < due_date - datetime.timedelta(
+            days=3
+        ):
+            continue
+        cat_label = cat_names.get(tx.category_id, "") if tx.category_id else ""
+        if "interest" in cat_label or "interest" in tx.payee.lower():
+            recorded_ids.add(tx.account_id)
+
+    return {
+        acct_id: d
+        for acct_id, d in due_candidates.items()
+        if acct_id not in recorded_ids
+    }
 
 
 class ProjectionAccountNotFoundError(LookupError):
@@ -195,6 +360,7 @@ def project_credit_card_bills(
         return []
 
     card_ids = [card.id for card, _ in card_pairs if card.id is not None]
+    pending_deltas = calculate_pending_deltas(session, [card for card, _ in card_pairs])
     pay_account_ids = {
         profile.payment_account_id
         for _, profile in card_pairs
@@ -349,11 +515,12 @@ def project_credit_card_bills(
             )
         )
 
+        total_debt = card.current_balance + pending_deltas.get(card.id, ZERO)
         util_pct: float | None = None
         is_high = False
         if profile.credit_limit is not None and profile.credit_limit > ZERO:
             util_pct = round(
-                float((card.current_balance / profile.credit_limit) * Decimal("100")),
+                float((total_debt / profile.credit_limit) * Decimal("100")),
                 2,
             )
             is_high = util_pct >= HIGH_UTILIZATION_THRESHOLD
@@ -370,7 +537,7 @@ def project_credit_card_bills(
                     else None
                 ),
                 payment_strategy=profile.payment_strategy,
-                current_balance=card.current_balance,
+                current_balance=total_debt,
                 credit_limit=profile.credit_limit,
                 utilization_pct=util_pct,
                 is_high_utilization=is_high,
@@ -1082,6 +1249,37 @@ def get_liquid_cash_trend(
                         account_name=proj.payment_account_name,
                     )
                 )
+
+    interest_rates = load_current_interest_rates(session, liquid_ids, as_of_date=today)
+    for acct in liquid_accounts:
+        if (
+            acct.id is None
+            or acct.account_type not in INTEREST_BEARING_ACCOUNT_TYPES
+            or acct.interest_payout_cycle is None
+        ):
+            continue
+        rate = interest_rates.get(acct.id, ZERO)
+        if rate <= ZERO:
+            continue
+        period_interest, _ = estimate_interest_amounts(
+            acct.current_balance, rate, acct.interest_payout_cycle
+        )
+        if period_interest is None or period_interest <= ZERO:
+            continue
+        payout_dates = compute_interest_payout_dates(
+            acct.interest_payout_cycle, acct.interest_payout_day, today, end_date
+        )
+        rate_label = f"{rate.normalize():f}"
+        for p_date in payout_dates:
+            projected_events_by_date.setdefault(p_date, []).append(
+                LiquidCashTrendEvent(
+                    label=f"{acct.name} (Est. Interest {rate_label}%)",
+                    event_type="projected_interest",
+                    amount=period_interest,
+                    signed_delta=period_interest,
+                    account_name=acct.name,
+                )
+            )
 
     timeline: list[LiquidCashTrendPoint] = []
     running = current_liquid_cash

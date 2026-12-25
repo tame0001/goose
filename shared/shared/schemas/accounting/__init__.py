@@ -1,6 +1,8 @@
 from shared.schemas.accounting.account import (
     AccountBaseSchema,
     AccountCreateRequest,
+    AccountInterestRateCreateRequest,
+    AccountInterestRateResponse,
     AccountResponse,
     AccountUpdateRequest,
     CreditCardProfileResponse,
@@ -54,6 +56,8 @@ from shared.schemas.accounting.transaction import (
 __all__ = [
     "AccountBaseSchema",
     "AccountCreateRequest",
+    "AccountInterestRateCreateRequest",
+    "AccountInterestRateResponse",
     "AccountLiquiditySnapshot",
     "AccountResponse",
     "AccountUpdateRequest",

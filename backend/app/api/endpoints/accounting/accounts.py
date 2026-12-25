@@ -4,17 +4,23 @@ from sqlmodel import Session
 from app.core.database import get_db
 from app.crud.accounting_account import (
     AccountNotFoundError,
+    InterestRateNotFoundError,
     InvalidAccountUpdateError,
     create_account,
     deactivate_account,
+    delete_account_interest_rate,
     get_account_response,
+    list_account_interest_rates,
     list_accounts,
     update_account,
+    upsert_account_interest_rate,
     upsert_credit_card_profile,
 )
 from shared.enums import AccountType, Currency
 from shared.schemas.accounting import (
     AccountCreateRequest,
+    AccountInterestRateCreateRequest,
+    AccountInterestRateResponse,
     AccountResponse,
     AccountUpdateRequest,
     CreditCardProfileResponse,
@@ -47,7 +53,10 @@ def read_accounts(
 @router.post("", response_model=AccountResponse, status_code=201)
 def add_account(account_in: AccountCreateRequest, db: Session = Depends(get_db)):
     """Create a new personal accounting account."""
-    return create_account(db, account_in)
+    try:
+        return create_account(db, account_in)
+    except InvalidAccountUpdateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/{account_id}", response_model=AccountResponse)
@@ -99,3 +108,47 @@ def put_credit_card_profile(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidAccountUpdateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{account_id}/interest-rates",
+    response_model=list[AccountInterestRateResponse],
+)
+def read_account_interest_rates(account_id: int, db: Session = Depends(get_db)):
+    """List historical annual interest rates for a checking or savings account."""
+    try:
+        return list_account_interest_rates(db, account_id)
+    except AccountNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{account_id}/interest-rates",
+    response_model=AccountInterestRateResponse,
+    status_code=201,
+)
+def add_account_interest_rate(
+    account_id: int,
+    rate_in: AccountInterestRateCreateRequest,
+    db: Session = Depends(get_db),
+):
+    """Create or update an interest rate snapshot for an account effective date."""
+    try:
+        return upsert_account_interest_rate(db, account_id, rate_in)
+    except AccountNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InvalidAccountUpdateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/{account_id}/interest-rates/{rate_id}", status_code=204)
+def remove_account_interest_rate(
+    account_id: int,
+    rate_id: int,
+    db: Session = Depends(get_db),
+):
+    """Delete an interest rate snapshot for an account."""
+    try:
+        delete_account_interest_rate(db, account_id, rate_id)
+    except (AccountNotFoundError, InterestRateNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

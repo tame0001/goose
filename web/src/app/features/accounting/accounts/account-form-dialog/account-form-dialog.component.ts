@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import {
   AbstractControl,
   FormBuilder,
@@ -19,7 +19,9 @@ import {
   AccountType,
   AccountUpdateRequest,
   CURRENCY_OPTIONS,
+  CURRENCY_SYMBOLS,
   Currency,
+  LIABILITY_ACCOUNT_TYPES,
 } from '../../../../core/models/accounting.model';
 
 export interface AccountFormDialogData {
@@ -46,6 +48,14 @@ function optionalLast4Validator(control: AbstractControl): ValidationErrors | nu
     return null;
   }
   return /^\d{4}$/.test(value) ? null : { last4: true };
+}
+
+function optionalNonNegativeAmount(control: AbstractControl): ValidationErrors | null {
+  const value = typeof control.value === 'string' ? control.value.trim() : '';
+  if (!value) {
+    return null;
+  }
+  return /^\d+(\.\d{1,2})?$/.test(value) ? null : { amount: true };
 }
 
 @Component({
@@ -101,14 +111,50 @@ export class AccountFormDialogComponent {
       [optionalLast4Validator],
     ],
     initial_balance: [
-      this.editingAccount?.initial_balance ?? '0.00',
+      {
+        value: this.editingAccount?.initial_balance ?? '0.00',
+        disabled: this.isEditMode,
+      },
       [Validators.required, Validators.pattern(/^-?\d+(\.\d{1,2})?$/)],
     ],
     safety_buffer: [
       this.editingAccount?.safety_buffer ?? '0.00',
       [Validators.required, Validators.pattern(/^\d+(\.\d{1,2})?$/)],
     ],
+    target_balance: [this.editingAccount?.target_balance ?? '', [optionalNonNegativeAmount]],
+    warning_threshold: [this.editingAccount?.warning_threshold ?? '', [optionalNonNegativeAmount]],
+    notes: [this.editingAccount?.notes ?? '', [Validators.maxLength(500)]],
   });
+
+  protected readonly selectedAccountType = signal<AccountType>(
+    (this.editingAccount?.account_type ?? 'checking') as AccountType,
+  );
+  protected readonly selectedCurrency = signal<Currency>(
+    (this.editingAccount?.currency ?? 'USD') as Currency,
+  );
+  protected readonly initialBalanceUnlocked = signal<boolean>(false);
+
+  protected readonly currencySymbol = computed(() => CURRENCY_SYMBOLS[this.selectedCurrency()]);
+  protected readonly isCash = computed(() => this.selectedAccountType() === 'cash');
+  protected readonly isChecking = computed(() => this.selectedAccountType() === 'checking');
+  protected readonly isSavings = computed(() => this.selectedAccountType() === 'savings');
+  protected readonly isCreditCard = computed(() => this.selectedAccountType() === 'credit_card');
+  protected readonly isLiability = computed(() =>
+    LIABILITY_ACCOUNT_TYPES.has(this.selectedAccountType()),
+  );
+
+  constructor() {
+    this.form.controls.account_type.valueChanges.subscribe((acctType) => {
+      if (acctType) {
+        this.selectedAccountType.set(acctType);
+      }
+    });
+    this.form.controls.currency.valueChanges.subscribe((curr) => {
+      if (curr) {
+        this.selectedCurrency.set(curr);
+      }
+    });
+  }
 
   onCancel(): void {
     this.dialogRef.close();
@@ -128,6 +174,21 @@ export class AccountFormDialogComponent {
     this.dialogRef.close({ mode: 'reactivate', accountId: this.editingAccount.id });
   }
 
+  toggleInitialBalanceLock(): void {
+    if (!this.editingAccount) {
+      return;
+    }
+    const nextUnlocked = !this.initialBalanceUnlocked();
+    this.initialBalanceUnlocked.set(nextUnlocked);
+    const ctrl = this.form.controls.initial_balance;
+    if (nextUnlocked) {
+      ctrl.enable();
+    } else {
+      ctrl.setValue(this.editingAccount.initial_balance);
+      ctrl.disable();
+    }
+  }
+
   onSubmit(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -135,30 +196,44 @@ export class AccountFormDialogComponent {
     }
 
     const raw = this.form.getRawValue();
-    const institution = raw.institution_name?.trim() || null;
-    const last4 = raw.account_number_last4?.trim() || null;
-    const safetyBuffer = (raw.safety_buffer ?? '0.00').trim();
+    const acctType = raw.account_type!;
+    const institution = acctType === 'cash' ? null : raw.institution_name?.trim() || null;
+    const last4 = acctType === 'cash' ? null : raw.account_number_last4?.trim() || null;
+    const safetyBuffer = acctType === 'checking' ? (raw.safety_buffer ?? '0.00').trim() : '0.00';
+    const targetRaw = raw.target_balance?.trim() ?? '';
+    const targetBalance = acctType === 'savings' && targetRaw ? targetRaw : null;
+    const warningRaw = raw.warning_threshold?.trim() ?? '';
+    const warningThreshold = acctType === 'credit_card' && warningRaw ? warningRaw : null;
+    const notes = raw.notes?.trim() || null;
 
     if (this.editingAccount) {
       const payload: AccountUpdateRequest = {
         name: raw.name!.trim(),
         institution_name: institution,
         account_number_last4: last4,
-        initial_balance: (raw.initial_balance ?? '0.00').trim(),
         safety_buffer: safetyBuffer,
+        target_balance: targetBalance,
+        warning_threshold: warningThreshold,
+        notes,
       };
+      if (this.initialBalanceUnlocked()) {
+        payload.initial_balance = (raw.initial_balance ?? '0.00').trim();
+      }
       this.dialogRef.close({ mode: 'edit', accountId: this.editingAccount.id, payload });
       return;
     }
 
     const payload: AccountCreateRequest = {
       name: raw.name!.trim(),
-      account_type: raw.account_type!,
+      account_type: acctType,
       currency: raw.currency!,
       institution_name: institution,
       account_number_last4: last4,
       initial_balance: (raw.initial_balance ?? '0.00').trim(),
       safety_buffer: safetyBuffer,
+      target_balance: targetBalance,
+      warning_threshold: warningThreshold,
+      notes,
     };
     this.dialogRef.close({ mode: 'create', payload });
   }

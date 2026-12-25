@@ -1,0 +1,133 @@
+<h2 mat-dialog-title>Interest — {{ account.name }}</h2>
+
+<mat-dialog-content class="dialog-body">
+  <form [formGroup]="scheduleForm" (ngSubmit)="onSaveSchedule()" class="section-box">
+    <div class="section-header">
+      <h3 class="section-heading">{{ isDebt ? 'Payment Schedule' : 'Payout Schedule' }}</h3>
+      @if (scheduleSaved()) {
+        <span class="saved-badge">Schedule saved</span>
+      }
+    </div>
+    <div class="field-row action-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>{{ isDebt ? 'Payment Cycle' : 'Payout Cycle' }}</mat-label>
+        <mat-select formControlName="interest_payout_cycle">
+          <mat-option [value]="null">None</mat-option>
+          @for (opt of interestCycleOptions; track opt.value) {
+            <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>{{ isDebt ? 'Payment Day' : 'Payout Day' }}</mat-label>
+        <input
+          matInput
+          formControlName="interest_payout_day"
+          inputmode="numeric"
+          placeholder="28"
+        />
+        <mat-hint>blank = month end</mat-hint>
+        @if (scheduleForm.controls.interest_payout_day.hasError('day')) {
+          <mat-error>Enter a day from 1 to 31</mat-error>
+        }
+      </mat-form-field>
+
+      <button
+        type="submit"
+        mat-stroked-button
+        [disabled]="scheduleForm.invalid || savingSchedule()"
+      >
+        {{ savingSchedule() ? 'Saving...' : 'Save' }}
+      </button>
+    </div>
+  </form>
+
+  <form [formGroup]="form" (ngSubmit)="onSaveRate()" class="section-box">
+    <h3 class="section-heading">Add / Update Rate</h3>
+    <div class="field-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Effective Date</mat-label>
+        <input matInput [matDatepicker]="rateDatePicker" formControlName="effective_date" />
+        <mat-datepicker-toggle matIconSuffix [for]="rateDatePicker"></mat-datepicker-toggle>
+        <mat-datepicker #rateDatePicker></mat-datepicker>
+        @if (form.controls.effective_date.hasError('required')) {
+          <mat-error>Date is required</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>{{ isDebt ? 'Annual Rate (APR)' : 'Annual Rate (APY)' }}</mat-label>
+        <input matInput formControlName="annual_rate_pct" inputmode="decimal" placeholder="4.25" />
+        <span matTextSuffix>%</span>
+        @if (form.controls.annual_rate_pct.hasError('required')) {
+          <mat-error>Rate is required</mat-error>
+        } @else if (form.controls.annual_rate_pct.hasError('rate')) {
+          <mat-error>Non-negative (max 3 decimals)</mat-error>
+        }
+      </mat-form-field>
+    </div>
+
+    <div class="field-row action-row">
+      <mat-form-field appearance="outline" class="flex-1">
+        <mat-label>Notes</mat-label>
+        <input matInput formControlName="notes" placeholder="Optional reason (e.g. Fed rate cut)" />
+      </mat-form-field>
+
+      <button type="submit" mat-flat-button [disabled]="form.invalid || saving()">
+        {{ saving() ? 'Saving...' : 'Save' }}
+      </button>
+    </div>
+  </form>
+
+  @if (errorMessage(); as error) {
+    <p class="error-text" role="alert">{{ error }}</p>
+  }
+
+  <div class="history-section">
+    <h3 class="section-heading">Rate History</h3>
+
+    @if (loading()) {
+      <div class="loading-row" role="status">
+        <mat-spinner diameter="24"></mat-spinner>
+        <span>Loading rates...</span>
+      </div>
+    } @else if (rates().length === 0) {
+      <p class="empty-text">No interest rates recorded yet.</p>
+    } @else {
+      <div class="rate-list">
+        @for (row of rates(); track row.id) {
+          <div class="rate-item">
+            <div class="rate-main">
+              <span class="rate-value">{{ row.annual_rate_pct | number: '1.2-3' }}%</span>
+              <span class="rate-date">{{ row.effective_date | date: 'mediumDate' : 'UTC' }}</span>
+              @if (row.id === activeRateId()) {
+                <span class="current-badge">Current</span>
+              }
+              @if (row.notes) {
+                <span class="rate-notes">{{ row.notes }}</span>
+              }
+            </div>
+            <button
+              type="button"
+              mat-icon-button
+              aria-label="Delete interest rate"
+              (click)="onDeleteRate(row)"
+            >
+              <mat-icon>delete_outline</mat-icon>
+            </button>
+          </div>
+        }
+      </div>
+    }
+  </div>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end" class="dialog-actions">
+  @if (!isDebt && account.is_active) {
+    <button type="button" mat-stroked-button class="record-action" (click)="onRecordInterest()">
+      Record Interest
+    </button>
+  }
+  <button type="button" mat-button (click)="onClose()">Close</button>
+</mat-dialog-actions>

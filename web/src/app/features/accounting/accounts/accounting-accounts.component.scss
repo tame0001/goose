@@ -13,15 +13,17 @@
   flex-direction: column;
 }
 
-.accounts-page {
-  gap: 1.25rem;
+.toolbar-row,
+.toolbar-actions,
+.status-card mat-card-content,
+.loading-state {
+  display: flex;
+  align-items: center;
 }
 
 .toolbar-row,
 .toolbar-actions {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
 }
 
 .toolbar-row {
@@ -32,7 +34,6 @@
 .section-heading {
   margin: 0;
   font-size: 1.25rem;
-  font-weight: 600;
 }
 
 .toolbar-actions {
@@ -48,6 +49,10 @@
 
 .summary-grid {
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+}
+
+.accounts-page {
+  gap: 1.25rem;
 }
 
 .summary-card,
@@ -73,15 +78,22 @@
   gap: 0.2rem;
 }
 
-.metric-label {
-  font-size: 0.8rem;
+.metric-label,
+.bill-due,
+.cycle-dates,
+.account-notes {
+  font-size: 0.78rem;
   color: var(--mat-sys-on-surface-variant);
+}
+
+.metric-value,
+.balance-amount,
+.balance-subamount {
+  font-variant-numeric: tabular-nums;
 }
 
 .metric-value {
   font-size: 1.2rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 .asset-text {
@@ -105,7 +117,6 @@
   margin: 0;
   padding-bottom: 0.4rem;
   font-size: 1rem;
-  font-weight: 600;
   border-bottom: 1px solid var(--mat-sys-outline-variant);
 }
 
@@ -162,13 +173,17 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
-.balance-amount,
-.balance-subamount {
-  font-variant-numeric: tabular-nums;
-}
-
 .balance-amount {
   font-size: 1.15rem;
+}
+
+.metric-value,
+.balance-amount,
+.section-heading,
+.group-heading,
+.empty-title,
+.cycle-title,
+.util-badge {
   font-weight: 600;
 }
 
@@ -179,12 +194,6 @@
 
 .pending-row {
   color: var(--mat-sys-tertiary);
-}
-
-.status-card mat-card-content,
-.loading-state {
-  display: flex;
-  align-items: center;
 }
 
 .status-card mat-card-content {
@@ -219,17 +228,10 @@
 .empty-title {
   margin: 0;
   font-size: 1.1rem;
-  font-weight: 600;
 }
 
 .empty-subtitle {
   margin: 0 0 0.75rem;
-  color: var(--mat-sys-on-surface-variant);
-}
-
-.bill-due,
-.cycle-dates {
-  font-size: 0.78rem;
   color: var(--mat-sys-on-surface-variant);
 }
 
@@ -247,7 +249,6 @@
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
   font-size: 0.7rem;
-  font-weight: 600;
   background-color: var(--mat-sys-error-container);
   color: var(--mat-sys-on-error-container);
 }
@@ -261,5 +262,61 @@
 
 .cycle-title {
   font-size: 0.85rem;
-  font-weight: 600;
+}
+
+.interest-box {
+  margin-top: 0.35rem;
+}
+
+.account-notes {
+  margin: 0;
+}
+
+.record-link {
+  min-height: 24px;
+  height: 24px;
+  line-height: 24px;
+  padding: 0 0.5rem;
+  font-size: 0.78rem;
+}
+
+.warn-note,
+.due-note {
+  font-size: 0.75rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.due-note {
+  color: var(--mat-sys-tertiary);
+  font-weight: 500;
+}
+
+.util-track,
+.util-fill {
+  border-radius: 999px;
+}
+
+.util-track {
+  position: relative;
+  height: 6px;
+  background-color: var(--mat-sys-surface-container-highest);
+}
+
+.util-fill {
+  height: 100%;
+  background-color: var(--mat-sys-primary);
+}
+
+.util-fill-alert {
+  background-color: var(--mat-sys-error);
+}
+
+.util-threshold-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  transform: translateX(-1px);
+  background-color: var(--mat-sys-error);
+  border-radius: 1px;
 }

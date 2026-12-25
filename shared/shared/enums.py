@@ -49,6 +49,13 @@ class RecurrenceFrequency(StrEnum):
     ANNUALLY = "annually"
 
 
+class InterestPayoutCycle(StrEnum):
+    MONTHLY = "monthly"
+    QUARTERLY = "quarterly"
+    SEMI_ANNUALLY = "semi_annually"
+    ANNUALLY = "annually"
+
+
 class BudgetAlertLevel(StrEnum):
     OK = "ok"
     WARNING = "warning"
@@ -61,6 +68,7 @@ __all__ = [
     "BudgetAlertLevel",
     "CategoryType",
     "Currency",
+    "InterestPayoutCycle",
     "PaymentStrategy",
     "RecurrenceFrequency",
     "TransactionStatus",

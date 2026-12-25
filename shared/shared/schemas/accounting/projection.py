@@ -20,6 +20,7 @@ CashFlowEventType = Literal[
     "pending_expense",
     "pending_transfer_in",
     "pending_transfer_out",
+    "projected_interest",
 ]
 
 

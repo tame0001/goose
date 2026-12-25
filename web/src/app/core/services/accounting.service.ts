@@ -4,6 +4,8 @@ import { Observable } from 'rxjs';
 import { API_BASE_URL } from '../tokens/api-base-url.token';
 import {
   AccountCreateRequest,
+  AccountInterestRateCreateRequest,
+  AccountInterestRateResponse,
   AccountResponse,
   AccountType,
   AccountUpdateRequest,
@@ -86,6 +88,26 @@ export class AccountingService {
       `${this.baseUrl}/accounts/${accountId}/credit-card-profile`,
       payload,
     );
+  }
+
+  getAccountInterestRates(accountId: number): Observable<AccountInterestRateResponse[]> {
+    return this.http.get<AccountInterestRateResponse[]>(
+      `${this.baseUrl}/accounts/${accountId}/interest-rates`,
+    );
+  }
+
+  upsertAccountInterestRate(
+    accountId: number,
+    payload: AccountInterestRateCreateRequest,
+  ): Observable<AccountInterestRateResponse> {
+    return this.http.post<AccountInterestRateResponse>(
+      `${this.baseUrl}/accounts/${accountId}/interest-rates`,
+      payload,
+    );
+  }
+
+  deleteAccountInterestRate(accountId: number, rateId: number): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/accounts/${accountId}/interest-rates/${rateId}`);
   }
 
   // --- Categories ---

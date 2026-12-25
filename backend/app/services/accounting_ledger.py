@@ -15,6 +15,9 @@ from shared.schemas.accounting import (
 LIQUID_CASH_ACCOUNT_TYPES = frozenset(
     {AccountType.CHECKING, AccountType.SAVINGS, AccountType.CASH}
 )
+INTEREST_BEARING_ACCOUNT_TYPES = frozenset(
+    {AccountType.CHECKING, AccountType.SAVINGS, AccountType.LOAN}
+)
 LIABILITY_ACCOUNT_TYPES = frozenset({AccountType.CREDIT_CARD, AccountType.LOAN})
 CLEARED_STATUSES = frozenset({TransactionStatus.CLEARED, TransactionStatus.RECONCILED})
 

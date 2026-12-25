@@ -10,6 +10,7 @@ from shared.enums import (
     AccountType,
     CategoryType,
     Currency,
+    InterestPayoutCycle,
     PaymentStrategy,
     RecurrenceFrequency,
     TransactionStatus,
@@ -436,7 +437,47 @@ class AccountingAccount(SQLModel, table=True):
     safety_buffer: Decimal = Field(
         default=Decimal("0.00"), max_digits=12, decimal_places=2
     )
+    target_balance: Decimal | None = Field(
+        default=None, max_digits=12, decimal_places=2, ge=0
+    )
+    warning_threshold: Decimal | None = Field(
+        default=None, max_digits=12, decimal_places=2, ge=0
+    )
+    notes: str | None = Field(default=None, max_length=500)
+    interest_payout_cycle: InterestPayoutCycle | None = Field(
+        default=None,
+        sa_type=sa.Enum(
+            InterestPayoutCycle,
+            values_callable=_enum_values,
+            native_enum=False,
+            length=20,
+        ),
+    )
+    interest_payout_day: int | None = Field(default=None, ge=1, le=31)
     is_active: bool = Field(default=True)
+    created_at: datetime.datetime = Field(
+        default_factory=lambda: datetime.datetime.now(datetime.timezone.utc)
+    )
+
+
+class AccountInterestRate(SQLModel, table=True):
+    """Historical annual interest rate snapshots for checking and savings accounts."""
+
+    __tablename__ = "accounting_account_interest_rates"  # type: ignore[assignment]
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id",
+            "effective_date",
+            name="uq_acct_interest_rate_account_date",
+        ),
+        Index("ix_acct_interest_rate_account_date", "account_id", "effective_date"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    account_id: int = Field(foreign_key="accounting_accounts.id", index=True)
+    effective_date: datetime.date = Field(index=True)
+    annual_rate_pct: Decimal = Field(max_digits=6, decimal_places=3, ge=0)
+    notes: str | None = Field(default=None, max_length=250)
     created_at: datetime.datetime = Field(
         default_factory=lambda: datetime.datetime.now(datetime.timezone.utc)
     )

@@ -19,6 +19,9 @@ import {
   CreditCardBillProjection,
   CreditCardProfileUpsertRequest,
   Currency,
+  INTEREST_BEARING_ACCOUNT_TYPES,
+  INTEREST_PAYOUT_CYCLE_LABELS,
+  InterestPayoutCycle,
   LIABILITY_ACCOUNT_TYPES,
   LIQUID_CASH_ACCOUNT_TYPES,
   LiquiditySummaryResponse,
@@ -33,6 +36,16 @@ import {
   CreditCardProfileDialogComponent,
   CreditCardProfileDialogData,
 } from './credit-card-profile-dialog/credit-card-profile-dialog.component';
+import {
+  InterestRateDialogComponent,
+  InterestRateDialogData,
+  InterestRateDialogResult,
+} from './interest-rate-dialog/interest-rate-dialog.component';
+import {
+  TransactionFormDialogComponent,
+  TransactionFormDialogData,
+  TransactionFormDialogResult,
+} from '../transactions/transaction-form-dialog/transaction-form-dialog.component';
 
 interface CurrencyBalanceSummary {
   currency: Currency;
@@ -92,6 +105,19 @@ export class AccountingAccountsComponent implements OnInit {
   protected readonly errorMessage = signal<string | null>(null);
 
   protected readonly hasCategories = computed(() => this.categories().length > 0);
+  private readonly flatCategories = computed<CategoryResponse[]>(() => {
+    const out: CategoryResponse[] = [];
+    const visit = (items: CategoryResponse[]) => {
+      for (const item of items) {
+        out.push(item);
+        if (item.children?.length) {
+          visit(item.children);
+        }
+      }
+    };
+    visit(this.categories());
+    return out;
+  });
   protected readonly depositoryAccounts = computed(() =>
     this.accounts().filter(
       (account) => account.is_active && !LIABILITY_ACCOUNT_TYPES.has(account.account_type),
@@ -171,6 +197,133 @@ export class AccountingAccountsComponent implements OnInit {
 
   protected isLiability(type: AccountType): boolean {
     return LIABILITY_ACCOUNT_TYPES.has(type);
+  }
+
+  protected isInterestBearing(type: AccountType): boolean {
+    return INTEREST_BEARING_ACCOUNT_TYPES.has(type);
+  }
+
+  protected isDebtAccount(type: AccountType): boolean {
+    return type === 'loan';
+  }
+
+  protected savingsGoalPct(account: AccountResponse): number | null {
+    if (account.account_type !== 'savings' || !account.target_balance) {
+      return null;
+    }
+    const target = Number(account.target_balance);
+    if (Number.isNaN(target) || target <= 0) {
+      return null;
+    }
+    const balance = Number(account.current_balance);
+    return Math.round((balance / target) * 1000) / 10;
+  }
+
+  protected isOverWarningThreshold(account: AccountResponse): boolean {
+    if (account.account_type !== 'credit_card' || !account.warning_threshold) {
+      return false;
+    }
+    const threshold = Number(account.warning_threshold);
+    if (Number.isNaN(threshold) || threshold <= 0) {
+      return false;
+    }
+    const debt = Number(account.available_balance ?? account.current_balance);
+    return debt >= threshold;
+  }
+
+  protected openRecordInterestDialog(account: AccountResponse): void {
+    const flat = this.flatCategories();
+    const interestCat =
+      flat.find((c) => c.category_type === 'income' && c.name.toLowerCase() === 'interest') ??
+      flat.find((c) => c.category_type === 'income' && c.name.toLowerCase().includes('interest')) ??
+      null;
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const estAmount =
+      account.projected_next_interest != null && Number(account.projected_next_interest) > 0
+        ? account.projected_next_interest
+        : '';
+
+    const ref = this.dialog.open<
+      TransactionFormDialogComponent,
+      TransactionFormDialogData,
+      TransactionFormDialogResult
+    >(TransactionFormDialogComponent, {
+      data: {
+        accounts: this.accounts(),
+        categories: flat,
+        prefill: {
+          transaction_type: 'income',
+          account_id: account.id,
+          category_id: interestCat?.id ?? null,
+          transaction_date: account.interest_due_date ?? todayIso,
+          amount: estAmount,
+          status: 'cleared',
+          payee: `${account.name} Interest`,
+        },
+      },
+      autoFocus: 'first-tabbable',
+    });
+
+    ref.afterClosed().subscribe((result) => {
+      if (result?.mode !== 'create') {
+        return;
+      }
+      this.accountingService.createTransaction(result.payload).subscribe({
+        next: () => {
+          this.showToast(`Recorded interest for "${account.name}".`);
+          this.loadAccounts();
+        },
+        error: (err) => this.showError(err, 'Failed to record interest transaction.'),
+      });
+    });
+  }
+
+  protected payoutCycleLabel(cycle: InterestPayoutCycle | null | undefined): string {
+    return cycle ? INTEREST_PAYOUT_CYCLE_LABELS[cycle] : 'No cycle';
+  }
+
+  protected openInterestRateDialog(account: AccountResponse): void {
+    const ref = this.dialog.open<
+      InterestRateDialogComponent,
+      InterestRateDialogData,
+      InterestRateDialogResult
+    >(InterestRateDialogComponent, {
+      data: { account },
+      autoFocus: 'first-tabbable',
+    });
+
+    ref.afterClosed().subscribe((result) => {
+      if (result?.action === 'record_interest') {
+        if (result.changed) {
+          this.loadAccounts();
+        }
+        this.openRecordInterestDialog(account);
+        return;
+      }
+      if (result?.changed) {
+        this.loadAccounts();
+      }
+    });
+  }
+
+  protected warningThresholdPct(
+    account: AccountResponse,
+    creditLimit: string | null,
+  ): number | null {
+    if (account.account_type !== 'credit_card' || !account.warning_threshold || !creditLimit) {
+      return null;
+    }
+    const threshold = Number(account.warning_threshold);
+    const limit = Number(creditLimit);
+    if (Number.isNaN(threshold) || Number.isNaN(limit) || threshold <= 0 || limit <= 0) {
+      return null;
+    }
+    return Math.min(100, Math.max(0, (threshold / limit) * 100));
+  }
+
+  protected isCardAlert(account: AccountResponse, cardProj: CreditCardBillProjection): boolean {
+    return cardProj.is_high_utilization || this.isOverWarningThreshold(account);
   }
 
   protected availableCredit(account: AccountResponse): number | null {

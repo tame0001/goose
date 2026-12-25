@@ -373,6 +373,12 @@ export class AccountingOverviewComponent implements OnInit {
     return ratio !== null && ratio >= 1;
   }
 
+  protected checkingCashTotal(summary: CurrencyLiquiditySummary): number {
+    return summary.accounts
+      .filter((acct) => acct.account_type === 'checking')
+      .reduce((sum, acct) => sum + Number(acct.available_balance), 0);
+  }
+
   private loadLiquidCashTrend(currency: Currency): void {
     this.trendLoading.set(true);
     this.trendError.set(null);

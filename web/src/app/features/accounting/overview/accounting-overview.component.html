@@ -49,8 +49,8 @@
             {{ summary.total_liquid_cash | currency: summary.currency : 'symbol' : '1.2-2' }}
           </span>
           <span class="kpi-meta">
-            {{ summary.accounts.length }} liquid cash
-            {{ summary.accounts.length === 1 ? 'account' : 'accounts' }}
+            {{ checkingCashTotal(summary) | currency: summary.currency : 'symbol' : '1.2-2' }}
+            from checking
           </span>
         </mat-card-content>
       </mat-card>

@@ -32,47 +32,118 @@
       </mat-form-field>
     </div>
 
-    <div class="field-row">
-      <mat-form-field appearance="outline" class="flex-2">
-        <mat-label>Institution</mat-label>
-        <input matInput formControlName="institution_name" placeholder="e.g. Chase, KBank" />
-        <mat-hint>Optional</mat-hint>
-        @if (form.controls.institution_name.hasError('maxlength')) {
-          <mat-error>Must be at most 100 characters</mat-error>
-        }
-      </mat-form-field>
+    @if (!isCash()) {
+      <div class="field-row">
+        <mat-form-field appearance="outline" class="flex-2">
+          <mat-label>Institution</mat-label>
+          <input matInput formControlName="institution_name" placeholder="e.g. Chase, KBank" />
+          <mat-hint>Optional</mat-hint>
+          @if (form.controls.institution_name.hasError('maxlength')) {
+            <mat-error>Must be at most 100 characters</mat-error>
+          }
+        </mat-form-field>
 
-      <mat-form-field appearance="outline" class="flex-1">
-        <mat-label>Last 4 Digits</mat-label>
-        <input matInput formControlName="account_number_last4" placeholder="1234" maxlength="4" />
-        <mat-hint>Optional</mat-hint>
-        @if (form.controls.account_number_last4.hasError('last4')) {
-          <mat-error>Enter exactly 4 digits</mat-error>
-        }
-      </mat-form-field>
-    </div>
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Last 4 Digits</mat-label>
+          <input matInput formControlName="account_number_last4" placeholder="1234" maxlength="4" />
+          <mat-hint>Optional</mat-hint>
+          @if (form.controls.account_number_last4.hasError('last4')) {
+            <mat-error>Enter exactly 4 digits</mat-error>
+          }
+        </mat-form-field>
+      </div>
+    }
 
     <div class="field-row">
       <mat-form-field appearance="outline" class="flex-1">
-        <mat-label>Initial Balance</mat-label>
+        <mat-label>{{ isLiability() ? 'Initial Debt' : 'Initial Balance' }}</mat-label>
+        <span matTextPrefix>{{ currencySymbol() }}&nbsp;</span>
         <input matInput formControlName="initial_balance" inputmode="decimal" placeholder="0.00" />
         @if (isEditMode) {
-          <mat-hint>Adjusting updates current balance</mat-hint>
+          <button
+            type="button"
+            mat-icon-button
+            matIconSuffix
+            [attr.aria-label]="
+              initialBalanceUnlocked() ? 'Lock initial balance' : 'Unlock initial balance'
+            "
+            [attr.title]="
+              initialBalanceUnlocked() ? 'Lock initial balance' : 'Unlock to fix a typo'
+            "
+            (click)="toggleInitialBalanceLock()"
+          >
+            <mat-icon>{{ initialBalanceUnlocked() ? 'lock_open' : 'lock' }}</mat-icon>
+          </button>
+        }
+        @if (isEditMode) {
+          <mat-hint>
+            {{
+              initialBalanceUnlocked()
+                ? 'Warning: changing this impacts the entire balance history'
+                : ''
+            }}
+          </mat-hint>
         }
         @if (form.controls.initial_balance.hasError('pattern')) {
           <mat-error>Enter a valid amount (up to 2 decimals)</mat-error>
         }
       </mat-form-field>
 
-      <mat-form-field appearance="outline" class="flex-1">
-        <mat-label>Safety Buffer</mat-label>
-        <input matInput formControlName="safety_buffer" inputmode="decimal" placeholder="0.00" />
-        <mat-hint>Low-balance alert threshold</mat-hint>
-        @if (form.controls.safety_buffer.hasError('pattern')) {
-          <mat-error>Must be a non-negative amount</mat-error>
-        }
-      </mat-form-field>
+      @if (isChecking()) {
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Safety Buffer</mat-label>
+          <span matTextPrefix>{{ currencySymbol() }}&nbsp;</span>
+          <input matInput formControlName="safety_buffer" inputmode="decimal" placeholder="0.00" />
+          <mat-hint>Low-balance alert threshold</mat-hint>
+          @if (form.controls.safety_buffer.hasError('pattern')) {
+            <mat-error>Must be a non-negative amount</mat-error>
+          }
+        </mat-form-field>
+      } @else if (isSavings()) {
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Target Amount</mat-label>
+          <span matTextPrefix>{{ currencySymbol() }}&nbsp;</span>
+          <input
+            matInput
+            formControlName="target_balance"
+            inputmode="decimal"
+            placeholder="Optional goal"
+          />
+          <mat-hint>Savings goal target</mat-hint>
+          @if (form.controls.target_balance.hasError('amount')) {
+            <mat-error>Must be a non-negative amount</mat-error>
+          }
+        </mat-form-field>
+      } @else if (isCreditCard()) {
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Warning Threshold</mat-label>
+          <span matTextPrefix>{{ currencySymbol() }}&nbsp;</span>
+          <input
+            matInput
+            formControlName="warning_threshold"
+            inputmode="decimal"
+            placeholder="Optional limit"
+          />
+          <mat-hint>Alert when reaches amount</mat-hint>
+          @if (form.controls.warning_threshold.hasError('amount')) {
+            <mat-error>Must be a non-negative amount</mat-error>
+          }
+        </mat-form-field>
+      }
     </div>
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Notes</mat-label>
+      <textarea
+        matInput
+        formControlName="notes"
+        rows="2"
+        placeholder="What is this account used for?"
+      ></textarea>
+      @if (form.controls.notes.hasError('maxlength')) {
+        <mat-error>Notes must be at most 500 characters</mat-error>
+      }
+    </mat-form-field>
   </mat-dialog-content>
 
   <mat-dialog-actions align="end" class="dialog-actions">

@@ -8,6 +8,7 @@ from sqlmodel import SQLModel
 from dependencies import SQLALCHEMY_DATABASE_URL
 from models import (
     AccountingAccount,
+    AccountInterestRate,
     AccountingCategory,
     AccountingTransaction,
     AnalystPriceTarget,

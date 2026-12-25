@@ -10,7 +10,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
-import { forkJoin } from 'rxjs';
+import { forkJoin, switchMap } from 'rxjs';
 import {
   AccountResponse,
   CategoryResponse,
@@ -183,6 +183,20 @@ export class AccountingTransactionsComponent implements OnInit {
 
     ref.afterClosed().subscribe((result) => {
       if (result?.mode !== 'create') {
+        return;
+      }
+      if (result.feeExpensePayload) {
+        const feePayload = result.feeExpensePayload;
+        this.accountingService
+          .createTransaction(result.payload)
+          .pipe(switchMap(() => this.accountingService.createTransaction(feePayload)))
+          .subscribe({
+            next: () => {
+              this.showToast('Transfer and fee/interest expense added.');
+              this.reloadAfterMutation();
+            },
+            error: (err) => this.showError(err, 'Failed to add transfer or fee/interest expense.'),
+          });
         return;
       }
       this.accountingService.createTransaction(result.payload).subscribe({

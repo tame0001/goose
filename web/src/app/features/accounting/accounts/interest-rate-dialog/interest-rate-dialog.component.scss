@@ -1,0 +1,136 @@
+@use '../../../../../mixins' as *;
+
+.dialog-body,
+.section-box,
+.history-section,
+.rate-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog-body {
+  gap: 0.9rem;
+  min-width: 480px;
+  padding-top: 0.5rem;
+
+  @include mobile {
+    min-width: 0;
+  }
+}
+
+.section-box {
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 10px;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.section-heading {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.field-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+
+  @include mobile {
+    flex-direction: column;
+    gap: 0.25rem;
+    align-items: stretch;
+  }
+}
+
+.action-row {
+  align-items: center;
+}
+
+.flex-1 {
+  flex: 1;
+}
+
+.history-section {
+  gap: 0.5rem;
+}
+
+.rate-list {
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.rate-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem 0.35rem 0.85rem;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.rate-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.rate-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate-date,
+.rate-notes,
+.empty-text {
+  font-size: 0.82rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.current-badge,
+.saved-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background-color: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
+}
+
+.loading-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--mat-sys-on-surface-variant);
+  font-size: 0.85rem;
+}
+
+.error-text {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--mat-sys-error);
+}
+
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.record-action {
+  margin-right: auto;
+}

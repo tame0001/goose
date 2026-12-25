@@ -22,17 +22,89 @@
       </mat-form-field>
     </div>
 
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>{{ isTransfer() ? 'From Account' : 'Account' }}</mat-label>
+      <input
+        type="text"
+        matInput
+        formControlName="account"
+        [matAutocomplete]="accountAuto"
+        placeholder="Search account name..."
+      />
+      <mat-autocomplete #accountAuto="matAutocomplete" [displayWith]="displayAccount">
+        @for (acct of filteredSourceAccounts(); track acct.id) {
+          <mat-option [value]="acct">{{ acct.name }} ({{ acct.currency }})</mat-option>
+        }
+      </mat-autocomplete>
+      @if (form.controls.account.hasError('required')) {
+        <mat-error>Select an account from the list</mat-error>
+      }
+    </mat-form-field>
+
+    @if (isTransfer()) {
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>To Account</mat-label>
+        <input
+          type="text"
+          matInput
+          formControlName="destination_account"
+          [matAutocomplete]="destAccountAuto"
+          placeholder="Search destination account..."
+        />
+        <mat-autocomplete #destAccountAuto="matAutocomplete" [displayWith]="displayAccount">
+          @for (acct of filteredDestinationAccounts(); track acct.id) {
+            <mat-option [value]="acct">{{ acct.name }} ({{ acct.currency }})</mat-option>
+          }
+        </mat-autocomplete>
+        @if (destinationAccounts().length === 0) {
+          <mat-hint>No other active same-currency accounts</mat-hint>
+        }
+        @if (form.controls.destination_account.hasError('required')) {
+          <mat-error>Select a destination account</mat-error>
+        }
+      </mat-form-field>
+    } @else {
+      <div class="field-row">
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Category</mat-label>
+          <mat-select formControlName="parent_category_id">
+            <mat-option [value]="null">Uncategorized</mat-option>
+            @for (cat of level2Categories(); track cat.id) {
+              <mat-option [value]="cat.id">{{ cat.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="flex-1">
+          <mat-label>Subcategory</mat-label>
+          <mat-select formControlName="subcategory_id">
+            <mat-option [value]="null">None (General)</mat-option>
+            @for (sub of level3Categories(); track sub.id) {
+              <mat-option [value]="sub.id">{{ sub.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    }
+
     <div class="field-row">
       <mat-form-field appearance="outline" class="flex-1">
         <mat-label>Date</mat-label>
-        <input matInput type="date" formControlName="transaction_date" />
+        <input matInput [matDatepicker]="txDatePicker" formControlName="transaction_date" />
+        <mat-datepicker-toggle matIconSuffix [for]="txDatePicker"></mat-datepicker-toggle>
+        <mat-datepicker #txDatePicker></mat-datepicker>
         @if (form.controls.transaction_date.hasError('required')) {
           <mat-error>Date is required</mat-error>
+        } @else if (form.controls.transaction_date.hasError('matDatepickerParse')) {
+          <mat-error>Enter a valid date</mat-error>
         }
       </mat-form-field>
 
       <mat-form-field appearance="outline" class="flex-1">
         <mat-label>Amount</mat-label>
+        @if (selectedCurrencySymbol(); as sym) {
+          <span matTextPrefix>{{ sym }}&nbsp;</span>
+        }
         <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
         @if (form.controls.amount.hasError('required')) {
           <mat-error>Amount is required</mat-error>
@@ -42,51 +114,49 @@
       </mat-form-field>
     </div>
 
-    <div class="field-row">
-      <mat-form-field appearance="outline" class="flex-1">
-        <mat-label>{{ isTransfer() ? 'From Account' : 'Account' }}</mat-label>
-        <mat-select formControlName="account_id">
-          @for (acct of availableSourceAccounts(); track acct.id) {
-            <mat-option [value]="acct.id">{{ acct.name }} ({{ acct.currency }})</mat-option>
-          }
-        </mat-select>
-        @if (form.controls.account_id.hasError('required')) {
-          <mat-error>Account is required</mat-error>
-        }
-      </mat-form-field>
+    @if (!isEditMode && isTransfer()) {
+      <mat-checkbox formControlName="include_fee">Include fee or interest expense</mat-checkbox>
 
-      @if (isTransfer()) {
-        <mat-form-field appearance="outline" class="flex-1">
-          <mat-label>To Account</mat-label>
-          <mat-select formControlName="destination_account_id">
-            @for (acct of destinationAccounts(); track acct.id) {
-              <mat-option [value]="acct.id">{{ acct.name }} ({{ acct.currency }})</mat-option>
+      @if (includeFee()) {
+        <div class="fee-section">
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Fee / Interest Amount</mat-label>
+            @if (selectedCurrencySymbol(); as sym) {
+              <span matTextPrefix>{{ sym }}&nbsp;</span>
             }
-          </mat-select>
-          @if (destinationAccounts().length === 0) {
-            <mat-hint>No other active same-currency accounts</mat-hint>
-          }
-          @if (form.controls.destination_account_id.hasError('required')) {
-            <mat-error>Destination account is required</mat-error>
-          }
-        </mat-form-field>
-      } @else {
-        <mat-form-field appearance="outline" class="flex-1">
-          <mat-label>Category</mat-label>
-          <mat-select formControlName="category_id">
-            <mat-option [value]="null">Uncategorized</mat-option>
-            @for (group of groupedCategories(); track group.parent.id) {
-              <mat-optgroup [label]="group.parent.name">
-                <mat-option [value]="group.parent.id">{{ group.parent.name }} (General)</mat-option>
-                @for (child of group.children; track child.id) {
-                  <mat-option [value]="child.id">{{ child.name }}</mat-option>
+            <input matInput formControlName="fee_amount" inputmode="decimal" placeholder="0.00" />
+            <mat-hint>Recorded as a separate expense on From Account</mat-hint>
+            @if (form.controls.fee_amount.hasError('required')) {
+              <mat-error>Fee / interest amount is required</mat-error>
+            } @else if (form.controls.fee_amount.hasError('positiveAmount')) {
+              <mat-error>Enter a positive amount (max 2 decimals)</mat-error>
+            }
+          </mat-form-field>
+
+          <div class="field-row">
+            <mat-form-field appearance="outline" class="flex-1">
+              <mat-label>Fee Category</mat-label>
+              <mat-select formControlName="fee_parent_category_id">
+                <mat-option [value]="null">Uncategorized</mat-option>
+                @for (cat of expenseLevel2Categories(); track cat.id) {
+                  <mat-option [value]="cat.id">{{ cat.name }}</mat-option>
                 }
-              </mat-optgroup>
-            }
-          </mat-select>
-        </mat-form-field>
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline" class="flex-1">
+              <mat-label>Fee Subcategory</mat-label>
+              <mat-select formControlName="fee_subcategory_id">
+                <mat-option [value]="null">None (General)</mat-option>
+                @for (sub of feeLevel3Categories(); track sub.id) {
+                  <mat-option [value]="sub.id">{{ sub.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          </div>
+        </div>
       }
-    </div>
+    }
 
     <mat-form-field appearance="outline" class="full-width">
       <mat-label>Payee</mat-label>

@@ -149,16 +149,26 @@
                 </mat-card-header>
 
                 <mat-card-content class="account-balances">
+                  @if (account.notes) {
+                    <p class="account-notes">{{ account.notes }}</p>
+                  }
+
                   @let cardProj = creditCardBillByAccountId().get(account.id);
-                  @if (
-                    cardProj && cardProj.credit_limit !== null && cardProj.utilization_pct !== null
-                  ) {
+                  @let hasUtilBar =
+                    !!cardProj &&
+                    cardProj.credit_limit !== null &&
+                    cardProj.utilization_pct !== null;
+                  @if (hasUtilBar && cardProj) {
+                    @let threshPct = warningThresholdPct(account, cardProj.credit_limit);
+                    @let alert = isCardAlert(account, cardProj);
                     <div class="util-block">
                       <div class="balance-row">
                         <span class="balance-label">
                           Utilization ({{ cardProj.utilization_pct | number: '1.0-1' }}%)
-                          @if (cardProj.is_high_utilization) {
-                            <span class="util-badge">High (&ge;30%)</span>
+                          @if (alert) {
+                            <span class="util-badge">
+                              {{ isOverWarningThreshold(account) ? 'Over limit' : 'High (≥30%)' }}
+                            </span>
                           }
                         </span>
                         <span class="balance-subamount">
@@ -172,44 +182,97 @@
                           }}
                         </span>
                       </div>
-                      <mat-progress-bar
-                        mode="determinate"
-                        [value]="clampUtilization(cardProj.utilization_pct)"
+                      <div
+                        class="util-track"
+                        role="progressbar"
                         [attr.aria-label]="cardProj.account_name + ' credit utilization'"
-                      ></mat-progress-bar>
+                        aria-valuemin="0"
+                        aria-valuemax="100"
+                        [attr.aria-valuenow]="clampUtilization(cardProj.utilization_pct)"
+                      >
+                        <div
+                          class="util-fill"
+                          [class.util-fill-alert]="alert"
+                          [style.width.%]="clampUtilization(cardProj.utilization_pct)"
+                        ></div>
+                        @if (threshPct !== null) {
+                          <div
+                            class="util-threshold-marker"
+                            [style.left.%]="threshPct"
+                            [attr.title]="'Warning threshold: ' + account.warning_threshold"
+                          ></div>
+                        }
+                      </div>
+                      @if (account.warning_threshold && threshPct !== null) {
+                        <span class="warn-note">
+                          Warning at
+                          {{
+                            account.warning_threshold
+                              | currency: account.currency : 'symbol' : '1.0-2'
+                          }}
+                        </span>
+                      }
                     </div>
                   }
 
-                  <div class="balance-row">
-                    <span class="balance-label">
-                      {{ isLiability(account.account_type) ? 'Current Debt' : 'Current Balance' }}
-                    </span>
-                    <span
-                      class="balance-amount"
-                      [class.liability-text]="isLiability(account.account_type)"
-                    >
-                      {{
-                        account.current_balance | currency: account.currency : 'symbol' : '1.2-2'
-                      }}
-                    </span>
-                  </div>
-
-                  @if (hasPendingDelta(account)) {
-                    <div class="balance-row pending-row">
+                  @if (account.account_type !== 'credit_card') {
+                    <div class="balance-row">
                       <span class="balance-label">
+                        {{ isLiability(account.account_type) ? 'Current Debt' : 'Current Balance' }}
+                      </span>
+                      <span
+                        class="balance-amount"
+                        [class.liability-text]="isLiability(account.account_type)"
+                      >
                         {{
-                          isLiability(account.account_type)
-                            ? 'Total Debt (incl. pending)'
-                            : 'Available (incl. pending)'
+                          account.current_balance | currency: account.currency : 'symbol' : '1.2-2'
                         }}
                       </span>
-                      <span class="balance-subamount">
+                    </div>
+
+                    @if (hasPendingDelta(account)) {
+                      <div class="balance-row pending-row">
+                        <span class="balance-label">
+                          {{
+                            isLiability(account.account_type)
+                              ? 'Total Debt (incl. pending)'
+                              : 'Available (incl. pending)'
+                          }}
+                        </span>
+                        <span class="balance-subamount">
+                          {{
+                            account.available_balance
+                              | currency: account.currency : 'symbol' : '1.2-2'
+                          }}
+                        </span>
+                      </div>
+                    }
+                  } @else if (!hasUtilBar) {
+                    <div class="balance-row">
+                      <span class="balance-label">Total Debt</span>
+                      <span class="balance-amount liability-text">
                         {{
-                          account.available_balance
+                          account.available_balance ?? account.current_balance
                             | currency: account.currency : 'symbol' : '1.2-2'
                         }}
                       </span>
                     </div>
+                    @if (account.warning_threshold) {
+                      <div class="balance-row">
+                        <span class="balance-label">
+                          Warning Threshold
+                          @if (isOverWarningThreshold(account)) {
+                            <span class="util-badge">Reached</span>
+                          }
+                        </span>
+                        <span class="balance-subamount">
+                          {{
+                            account.warning_threshold
+                              | currency: account.currency : 'symbol' : '1.2-2'
+                          }}
+                        </span>
+                      </div>
+                    }
                   }
 
                   @let availCredit = availableCredit(account);
@@ -222,7 +285,31 @@
                     </div>
                   }
 
-                  @if (!isLiability(account.account_type)) {
+                  @let goalPct = savingsGoalPct(account);
+                  @if (goalPct !== null && account.target_balance) {
+                    <div class="util-block">
+                      <div class="balance-row">
+                        <span class="balance-label">Goal ({{ goalPct | number: '1.0-1' }}%)</span>
+                        <span class="balance-subamount">
+                          {{
+                            account.current_balance
+                              | currency: account.currency : 'symbol' : '1.2-2'
+                          }}
+                          /
+                          {{
+                            account.target_balance | currency: account.currency : 'symbol' : '1.2-2'
+                          }}
+                        </span>
+                      </div>
+                      <mat-progress-bar
+                        mode="determinate"
+                        [value]="clampUtilization(goalPct)"
+                        [attr.aria-label]="account.name + ' savings goal progress'"
+                      ></mat-progress-bar>
+                    </div>
+                  }
+
+                  @if (account.account_type === 'checking') {
                     <div class="balance-row">
                       <span class="balance-label">Safety Buffer</span>
                       <span class="balance-subamount">
@@ -230,6 +317,60 @@
                           account.safety_buffer | currency: account.currency : 'symbol' : '1.2-2'
                         }}
                       </span>
+                    </div>
+                  }
+
+                  @let currentRate = account.current_interest_rate_pct ?? null;
+                  @let payoutCycle = account.interest_payout_cycle ?? null;
+                  @let nextInterest = account.projected_next_interest ?? null;
+                  @let nextPayoutDate = account.next_interest_payout_date ?? null;
+                  @let dueDate = account.interest_due_date ?? null;
+                  @if (
+                    isInterestBearing(account.account_type) &&
+                    (currentRate !== null || payoutCycle !== null)
+                  ) {
+                    <div class="cycle-box interest-box">
+                      <div class="balance-row">
+                        <span class="cycle-title">
+                          Interest
+                          @if (currentRate !== null) {
+                            ({{ currentRate | number: '1.2-3' }}%
+                            {{ isDebtAccount(account.account_type) ? 'APR' : 'APY' }})
+                          }
+                        </span>
+                        <span class="bill-due">
+                          {{ payoutCycleLabel(payoutCycle) }}
+                        </span>
+                      </div>
+                      @if (dueDate !== null && !isDebtAccount(account.account_type)) {
+                        <div class="balance-row">
+                          <span class="due-note">
+                            Due {{ dueDate | date: 'mediumDate' : 'UTC' }}
+                          </span>
+                          <button
+                            type="button"
+                            mat-button
+                            class="record-link"
+                            (click)="openRecordInterestDialog(account)"
+                          >
+                            Record
+                          </button>
+                        </div>
+                      } @else if (nextInterest !== null && nextPayoutDate !== null) {
+                        <div class="balance-row">
+                          <span class="balance-label">
+                            Est. Next ({{ nextPayoutDate | date: 'mediumDate' : 'UTC' }})
+                          </span>
+                          <span
+                            class="balance-subamount"
+                            [class.asset-text]="!isDebtAccount(account.account_type)"
+                            [class.liability-text]="isDebtAccount(account.account_type)"
+                          >
+                            {{ isDebtAccount(account.account_type) ? '-' : '+'
+                            }}{{ nextInterest | currency: account.currency : 'symbol' : '1.2-2' }}
+                          </span>
+                        </div>
+                      }
                     </div>
                   }
 
@@ -274,6 +415,12 @@
                     <button type="button" mat-button (click)="openCreditCardProfileDialog(account)">
                       <mat-icon>credit_card</mat-icon>
                       <span>Card Cycle</span>
+                    </button>
+                  }
+                  @if (isInterestBearing(account.account_type)) {
+                    <button type="button" mat-button (click)="openInterestRateDialog(account)">
+                      <mat-icon>percent</mat-icon>
+                      <span>Interest</span>
                     </button>
                   }
                   <button type="button" mat-button (click)="openEditDialog(account)">

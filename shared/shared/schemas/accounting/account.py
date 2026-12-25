@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from shared.enums import AccountType, Currency, PaymentStrategy
+from shared.enums import AccountType, Currency, InterestPayoutCycle, PaymentStrategy
 
 
 class AccountBaseSchema(BaseModel):
@@ -13,6 +13,11 @@ class AccountBaseSchema(BaseModel):
     account_number_last4: str | None = None
     currency: Currency = Currency.USD
     safety_buffer: Decimal = Decimal("0.00")
+    target_balance: Decimal | None = None
+    warning_threshold: Decimal | None = None
+    notes: str | None = None
+    interest_payout_cycle: InterestPayoutCycle | None = None
+    interest_payout_day: int | None = None
 
 
 class AccountCreateRequest(AccountBaseSchema):
@@ -28,6 +33,26 @@ class AccountCreateRequest(AccountBaseSchema):
         max_digits=12,
         decimal_places=2,
     )
+    target_balance: Decimal | None = Field(
+        default=None,
+        ge=Decimal("0.00"),
+        max_digits=12,
+        decimal_places=2,
+    )
+    warning_threshold: Decimal | None = Field(
+        default=None,
+        ge=Decimal("0.00"),
+        max_digits=12,
+        decimal_places=2,
+    )
+    notes: str | None = Field(default=None, max_length=500)
+    interest_payout_day: int | None = Field(default=None, ge=1, le=31)
+    initial_interest_rate_pct: Decimal | None = Field(
+        default=None,
+        ge=Decimal("0.000"),
+        max_digits=6,
+        decimal_places=3,
+    )
 
     @field_validator("name", mode="before")
     @classmethod
@@ -36,7 +61,7 @@ class AccountCreateRequest(AccountBaseSchema):
             return value.strip()
         return value
 
-    @field_validator("institution_name", "account_number_last4", mode="before")
+    @field_validator("institution_name", "account_number_last4", "notes", mode="before")
     @classmethod
     def _strip_optional_str(cls, value: object) -> object:
         if isinstance(value, str):
@@ -58,6 +83,21 @@ class AccountUpdateRequest(BaseModel):
         max_digits=12,
         decimal_places=2,
     )
+    target_balance: Decimal | None = Field(
+        default=None,
+        ge=Decimal("0.00"),
+        max_digits=12,
+        decimal_places=2,
+    )
+    warning_threshold: Decimal | None = Field(
+        default=None,
+        ge=Decimal("0.00"),
+        max_digits=12,
+        decimal_places=2,
+    )
+    notes: str | None = Field(default=None, max_length=500)
+    interest_payout_cycle: InterestPayoutCycle | None = None
+    interest_payout_day: int | None = Field(default=None, ge=1, le=31)
     is_active: bool | None = None
 
     @field_validator("name", mode="before")
@@ -67,7 +107,7 @@ class AccountUpdateRequest(BaseModel):
             return value.strip()
         return value
 
-    @field_validator("institution_name", "account_number_last4", mode="before")
+    @field_validator("institution_name", "account_number_last4", "notes", mode="before")
     @classmethod
     def _strip_optional_str(cls, value: object) -> object:
         if isinstance(value, str):
@@ -131,6 +171,33 @@ class CreditCardProfileResponse(BaseModel):
     min_payment_floor: Decimal
 
 
+class AccountInterestRateCreateRequest(BaseModel):
+    effective_date: datetime.date
+    annual_rate_pct: Decimal = Field(
+        ge=Decimal("0.000"), max_digits=6, decimal_places=3
+    )
+    notes: str | None = Field(default=None, max_length=250)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _strip_optional_str(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+
+class AccountInterestRateResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    account_id: int
+    effective_date: datetime.date
+    annual_rate_pct: Decimal
+    notes: str | None = None
+    created_at: datetime.datetime
+
+
 class AccountResponse(AccountBaseSchema):
     model_config = ConfigDict(from_attributes=True)
 
@@ -141,3 +208,8 @@ class AccountResponse(AccountBaseSchema):
     is_active: bool
     created_at: datetime.datetime
     credit_card_profile: CreditCardProfileResponse | None = None
+    current_interest_rate_pct: Decimal | None = None
+    next_interest_payout_date: datetime.date | None = None
+    interest_due_date: datetime.date | None = None
+    projected_next_interest: Decimal | None = None
+    projected_annual_interest: Decimal | None = None
